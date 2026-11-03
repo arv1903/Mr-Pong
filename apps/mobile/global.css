@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+:root {
+  --background: #090D16;
+  --surface: #111827;
+  --foreground: #F8FAFC;
+  --primary: #FF6B00;
+  --court-blue: #1E40AF;
+  --success: #10B981;
+  --warning: #F59E0B;
+  --danger: #EF4444;
+  --border: #1E293B;
+  --muted: #94A3B8;
+  --radius: 12px;
+  --font-heading: "SpaceGrotesk-Bold", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrainsMono-Medium", monospace;
+}
+
+@theme {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-court-blue: var(--court-blue);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --radius-card: var(--radius);
+  --font-heading: var(--font-heading);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}

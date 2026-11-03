@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Mr-Pong",
+    "slug": "mr-pong",
+    "version": "0.1.0",
+    "orientation": "landscape",
+    "scheme": "mrpong",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.arv1903.mrpong",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Mr-Pong uses the camera at 60fps to calibrate the table tennis court, track ball trajectories, and analyze player stroke biomechanics."
+      }
+    },
+    "android": {
+      "package": "com.arv1903.mrpong",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "react-native-vision-camera",
+        {
+          "cameraPermissionText": "Mr-Pong needs camera access to record rallies and run table tennis computer vision analysis."
+        }
+      ]
+    ]
+  }
+}

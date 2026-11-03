@@ -1,0 +1,35 @@
+# Agent & local planning files (gitignored per project owner directive)
+AGENTS.md
+**/AGENTS.md
+.omp/
+plans/
+
+# Dependencies & build artifacts
+node_modules/
+.expo/
+dist/
+build/
+web-build/
+
+# Python & ML artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+ml/checkpoints/*.pth
+ml/checkpoints/*.onnx
+ml/data/raw/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

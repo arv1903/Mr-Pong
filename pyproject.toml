@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mr-pong"
+version = "0.1.0"
+description = "Mr-Pong table tennis computer vision (TrackNet + Pose + 4-corner Homography) and deterministic biomechanical coaching"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["ml/src", "."]
+include = ["mr_pong_ml*", "services*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["ml/src", "."]
+testpaths = ["ml/tests", "services/api/tests"]

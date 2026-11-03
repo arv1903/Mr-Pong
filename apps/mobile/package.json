@@ -1,0 +1,21 @@
+{
+  "name": "@mr-pong/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/app/index.ts",
+  "scripts": {
+    "start": "bun src/app/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shopify/react-native-skia": "^1.11.0",
+    "@supabase/supabase-js": "^2.49.1",
+    "expo": "~53.0.0",
+    "expo-router": "~5.0.0",
+    "lucide-react-native": "^0.475.0",
+    "react": "19.0.0",
+    "react-native": "0.79.0",
+    "react-native-reanimated": "~3.17.0",
+    "react-native-vision-camera": "^4.6.4"
+  }
+}

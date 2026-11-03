@@ -1,0 +1,22 @@
+{
+  "name": "mr-pong",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mr-Pong — Hybrid mobile computer vision & deterministic biomechanical coaching for table tennis",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:mobile": "bun --cwd apps/mobile run start",
+    "dev:api": "python -m services.api.main",
+    "typecheck": "tsc --noEmit",
+    "lint": "bun -e \"import fs from 'node:fs'; const files=['package.json','tsconfig.json','apps/mobile/package.json','apps/mobile/app.json']; for (const f of files) JSON.parse(fs.readFileSync(f,'utf8')); console.log('Lint & manifest validation passed.');\"",
+    "test": "bun test",
+    "test:py": "python -m unittest discover -s ml/tests -t . && python -m unittest discover -s services/api/tests -t .",
+    "build": "tsc --noEmit && python -m compileall -q ml/src services/api"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.8.2"
+  }
+}
