@@ -24,6 +24,9 @@ ml/checkpoints/*.pth
 ml/checkpoints/*.onnx
 ml/data/raw/
 
+# Supabase local CLI state
+supabase/.temp/
+
 # Environment & secrets
 .env
 .env.*
