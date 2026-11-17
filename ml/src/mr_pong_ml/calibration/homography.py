@@ -114,7 +114,7 @@ def compute_table_homography(corners: TableCalibrationCorners) -> HomographyMatr
 
     a_rows: list[list[float]] = []
     b_vec: list[float] = []
-    for (u, v), (x, y) in zip(src_pts, dst_pts):
+    for (u, v), (x, y) in zip(src_pts, dst_pts, strict=True):
         a_rows.append([u, v, 1.0, 0.0, 0.0, 0.0, -u * x, -v * x])
         b_vec.append(x)
         a_rows.append([0.0, 0.0, 0.0, u, v, 1.0, -u * y, -v * y])

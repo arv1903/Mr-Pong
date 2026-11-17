@@ -32,12 +32,12 @@ def generate_coaching_report(
                     category="placement",
                     headline="Balls are landing mid-table in your opponent's attack zone",
                     metric_evidence=(
-                        f"Only {deep_ratio * 100:.0f}% of bounces reached the deep 420mm baseline zone "
-                        f"({middle_count}/{len(bounces)} landed mid-table)."
+                        f"Only {deep_ratio * 100:.0f}% of bounces reached the deep 420mm "
+                        f"baseline zone ({middle_count}/{len(bounces)} landed mid-table)."
                     ),
                     prescribed_drill=(
-                        "Place a towel target 300mm inside the far baseline and execute 3x20 crosscourt "
-                        "topspin loops aiming past the 2320mm mark."
+                        "Place a towel target 300mm inside the far baseline and execute 3x20 "
+                        "crosscourt topspin loops aiming past the 2320mm mark."
                     ),
                 )
             )
@@ -50,11 +50,12 @@ def generate_coaching_report(
                     category="placement",
                     headline="Strong baseline depth pressure maintained",
                     metric_evidence=(
-                        f"{deep_ratio * 100:.0f}% ({deep_count}/{len(bounces)}) of your shots landed in the "
-                        "deep baseline zone within 420mm of the endline."
+                        f"{deep_ratio * 100:.0f}% ({deep_count}/{len(bounces)}) of your shots "
+                        "landed in the deep baseline zone within 420mm of the endline."
                     ),
                     prescribed_drill=(
-                        "Maintain depth while alternating wide forehand and wide backhand corners every 2nd ball."
+                        "Maintain depth while alternating wide forehand and wide backhand "
+                        "corners every 2nd ball."
                     ),
                 )
             )
@@ -70,10 +71,12 @@ def generate_coaching_report(
                     category="stance",
                     headline="Stance is too upright at stroke contact",
                     metric_evidence=(
-                        f"Mean knee flexion angle was {avg_knee_deg:.1f} deg (optimal athletic base is 125-148 deg)."
+                        f"Mean knee flexion angle was {avg_knee_deg:.1f} deg "
+                        "(optimal athletic base is 125-148 deg)."
                     ),
                     prescribed_drill=(
-                        "Shadow-step Falkenberg footwork (BH-FH-Wide FH) keeping hip height level and knees flexed below 145 deg."
+                        "Shadow-step Falkenberg footwork (BH-FH-Wide FH) keeping hip height "
+                        "level and knees flexed below 145 deg."
                     ),
                 )
             )
@@ -94,11 +97,13 @@ def generate_coaching_report(
                     category="stroke_mechanics",
                     headline="Locked elbow reduces forearm snap on forehand topspin",
                     metric_evidence=(
-                        f"{len(overextended_loops)} forehand stroke(s) exceeded 158 deg elbow extension "
-                        f"(peak {worst_elbow:.1f} deg; target contact angle is 105-135 deg)."
+                        f"{len(overextended_loops)} forehand stroke(s) exceeded 158 deg elbow "
+                        f"extension (peak {worst_elbow:.1f} deg; target contact angle is "
+                        "105-135 deg)."
                     ),
                     prescribed_drill=(
-                        "Multi-ball forehand loop drill: start at 120 deg elbow angle and accelerate the forearm to 95 deg through contact."
+                        "Multi-ball forehand loop drill: start at 120 deg elbow angle and "
+                        "accelerate the forearm to 95 deg through contact."
                     ),
                 )
             )
@@ -114,10 +119,12 @@ def generate_coaching_report(
                     category="recovery",
                     headline="Slow neutral-position recovery after stroke completion",
                     metric_evidence=(
-                        f"{len(slow_recoveries)} stroke(s) took >550ms to return to ready stance (peak {max_rec:.0f}ms)."
+                        f"{len(slow_recoveries)} stroke(s) took >550ms to return to ready "
+                        f"stance (peak {max_rec:.0f}ms)."
                     ),
                     prescribed_drill=(
-                        "Insert a mandatory split-step hop within 350ms of ball contact before the ball crosses the net."
+                        "Insert a mandatory split-step hop within 350ms of ball contact "
+                        "before the ball crosses the net."
                     ),
                 )
             )
