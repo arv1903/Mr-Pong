@@ -23,6 +23,10 @@ StrokeType = Literal[
 ]
 CoachingSeverity = Literal["critical", "warning", "positive"]
 CoachingCategory = Literal["placement", "stance", "stroke_mechanics", "recovery"]
+DominantHand = Literal["right", "left"]
+GripType = Literal["shakehand", "penhold"]
+PlayingStyle = Literal["offensive", "all_round", "defensive"]
+SessionSourceType = Literal["live", "upload"]
 
 VALID_CAMERA_PRESETS = ("side_diagonal", "end_line")
 VALID_STROKE_TYPES = (
@@ -32,6 +36,10 @@ VALID_STROKE_TYPES = (
     "backhand_push",
     "serve",
 )
+VALID_DOMINANT_HANDS = ("right", "left")
+VALID_GRIP_TYPES = ("shakehand", "penhold")
+VALID_PLAYING_STYLES = ("offensive", "all_round", "defensive")
+VALID_SESSION_SOURCE_TYPES = ("live", "upload")
 
 
 def _require_finite(value: float, name: str) -> float:

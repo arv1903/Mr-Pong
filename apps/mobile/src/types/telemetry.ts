@@ -26,6 +26,10 @@ export type CoachingCategory =
   | "stance"
   | "stroke_mechanics"
   | "recovery";
+export type DominantHand = "right" | "left";
+export type GripType = "shakehand" | "penhold";
+export type PlayingStyle = "offensive" | "all_round" | "defensive";
+export type SessionSourceType = "live" | "upload";
 
 export interface Point2D {
   readonly u: number;
@@ -101,6 +105,21 @@ export interface SessionAnalysisResult {
   readonly recommendations: readonly CoachingRecommendation[];
 }
 
+export interface PlayerProfile {
+  readonly id: string;
+  readonly email: string;
+  readonly display_name: string;
+  readonly username: string | null;
+  readonly bio: string;
+  readonly club: string;
+  readonly height_cm: number | null;
+  readonly dominant_hand: DominantHand;
+  readonly grip_type: GripType;
+  readonly playing_style: PlayingStyle;
+  readonly preferred_camera_preset: CameraPreset;
+  readonly avatar_url: string | null;
+}
+
 const VALID_PRESETS: Record<string, true> = {
   side_diagonal: true,
   end_line: true,
@@ -111,6 +130,19 @@ const VALID_STROKES: Record<string, true> = {
   backhand_drive: true,
   backhand_push: true,
   serve: true,
+};
+const VALID_DOMINANT_HANDS: Record<string, true> = {
+  right: true,
+  left: true,
+};
+const VALID_GRIP_TYPES: Record<string, true> = {
+  shakehand: true,
+  penhold: true,
+};
+const VALID_PLAYING_STYLES: Record<string, true> = {
+  offensive: true,
+  all_round: true,
+  defensive: true,
 };
 
 export function validateBounceRecord(input: {
@@ -157,4 +189,35 @@ export function isValidCameraPreset(value: unknown): value is CameraPreset {
 
 export function isValidStrokeType(value: unknown): value is StrokeType {
   return typeof value === "string" && VALID_STROKES[value] === true;
+}
+
+export function validateProfileRecord(input: {
+  display_name: string | null | undefined;
+  dominant_hand: string | null | undefined;
+  grip_type: string | null | undefined;
+  playing_style: string | null | undefined;
+  preferred_camera_preset: string | null | undefined;
+  height_cm?: number | null | undefined;
+}): { valid: boolean; reason?: string } {
+  if (typeof input.display_name !== "string" || input.display_name.trim().length === 0) {
+    return { valid: false, reason: "display_name must be a non-empty string" };
+  }
+  if (typeof input.dominant_hand !== "string" || VALID_DOMINANT_HANDS[input.dominant_hand] !== true) {
+    return { valid: false, reason: "dominant_hand must be 'right' or 'left'" };
+  }
+  if (typeof input.grip_type !== "string" || VALID_GRIP_TYPES[input.grip_type] !== true) {
+    return { valid: false, reason: "grip_type must be 'shakehand' or 'penhold'" };
+  }
+  if (typeof input.playing_style !== "string" || VALID_PLAYING_STYLES[input.playing_style] !== true) {
+    return { valid: false, reason: "playing_style must be 'offensive', 'all_round', or 'defensive'" };
+  }
+  if (!isValidCameraPreset(input.preferred_camera_preset)) {
+    return { valid: false, reason: "preferred_camera_preset must be 'side_diagonal' or 'end_line'" };
+  }
+  if (input.height_cm !== null && input.height_cm !== undefined) {
+    if (!Number.isFinite(input.height_cm) || input.height_cm < 100.0 || input.height_cm > 250.0) {
+      return { valid: false, reason: "height_cm must be null or in [100, 250]" };
+    }
+  }
+  return { valid: true };
 }
