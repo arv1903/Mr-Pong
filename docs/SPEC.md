@@ -44,7 +44,7 @@
 - **Restricted / Read-Only User:** `$TEST_RESTRICTED_EMAIL` / `$TEST_RESTRICTED_PASSWORD`
 - **Tenant A Identity:** `$TEST_TENANT_A_ID`
 - **Tenant B Identity:** `$TEST_TENANT_B_ID`
-- **Seeding / Reset Command:** Pending (`supabase db reset` once local Supabase CLI container is started)
+- **Seeding / Reset Command:** `bunx supabase db reset`
 
 ## Release Gate Evidence Table
 
