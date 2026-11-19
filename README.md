@@ -46,7 +46,7 @@ flowchart LR
 
   subgraph Cloud["Supabase"]
     Auth["Supabase Auth"]
-    DB[("PostgreSQL (RLS)") ]
+    DB[("PostgreSQL (RLS)")]
     Storage[("Rally MP4 Clips")]
   end
 
