@@ -8,6 +8,10 @@ INSERT INTO auth.users (
     role,
     email,
     email_confirmed_at,
+    confirmation_token,
+    recovery_token,
+    email_change_token_new,
+    email_change,
     raw_app_meta_data,
     raw_user_meta_data,
     created_at,
@@ -21,6 +25,10 @@ VALUES
         'authenticated',
         'tenant-a@mr-pong.local',
         CURRENT_TIMESTAMP,
+        '',
+        '',
+        '',
+        '',
         '{"provider":"email","providers":["email"]}'::jsonb,
         '{"display_name":"Player Tenant A","dominant_hand":"right"}'::jsonb,
         CURRENT_TIMESTAMP,
@@ -33,12 +41,49 @@ VALUES
         'authenticated',
         'tenant-b@mr-pong.local',
         CURRENT_TIMESTAMP,
+        '',
+        '',
+        '',
+        '',
         '{"provider":"email","providers":["email"]}'::jsonb,
         '{"display_name":"Player Tenant B","dominant_hand":"left"}'::jsonb,
         CURRENT_TIMESTAMP,
         CURRENT_TIMESTAMP
     )
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO auth.identities (
+    id,
+    user_id,
+    provider_id,
+    identity_data,
+    provider,
+    last_sign_in_at,
+    created_at,
+    updated_at
+)
+VALUES
+    (
+        '00000000-0000-0000-0000-0000000000a1'::uuid,
+        '00000000-0000-0000-0000-0000000000a1'::uuid,
+        '00000000-0000-0000-0000-0000000000a1',
+        '{"sub":"00000000-0000-0000-0000-0000000000a1","email":"tenant-a@mr-pong.local"}'::jsonb,
+        'email',
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+    ),
+    (
+        '00000000-0000-0000-0000-0000000000b2'::uuid,
+        '00000000-0000-0000-0000-0000000000b2'::uuid,
+        '00000000-0000-0000-0000-0000000000b2',
+        '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"tenant-b@mr-pong.local"}'::jsonb,
+        'email',
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+    )
+ON CONFLICT (provider_id, provider) DO NOTHING;
 
 INSERT INTO public.profiles (
     id,
