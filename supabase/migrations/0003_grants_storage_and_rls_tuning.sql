@@ -1,8 +1,17 @@
 -- Mr-Pong Migration 0003: API Grants, Storage Buckets & RLS InitPlan Tuning
 -- Keeps 0001/0002 intact for SQLite DDL parity while preparing PostgreSQL for Data API & Storage.
 
--- 1. Explicit schema and table grants (required when automatic Data API grants are disabled)
+-- 1. Explicit schema and table grants (deny anon on private tables; grant authenticated + service_role)
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+REVOKE ALL ON TABLE
+    public.sessions,
+    public.table_calibrations,
+    public.ball_bounces,
+    public.player_strokes,
+    public.coaching_reports,
+    public.profiles
+FROM PUBLIC, anon;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.sessions,
