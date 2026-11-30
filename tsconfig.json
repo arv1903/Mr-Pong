@@ -17,7 +17,8 @@
   },
   "include": [
     "apps/mobile/src/**/*.ts",
-    "apps/mobile/src/**/*.tsx"
+    "apps/mobile/src/**/*.tsx",
+    "tests/**/*.ts"
   ],
   "exclude": [
     "node_modules",
