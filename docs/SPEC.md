@@ -14,6 +14,7 @@
 - **Lint / Format:** `bun run lint`
 - **Unit / Integration Tests (All — TS + Python ML/API):** `bun test && bun run test:py`
 - **Python ML & API Tests Only:** `python -m unittest discover -s ml/tests -t . && python -m unittest discover -s services/api/tests -t .`
+- **RLS Tenant Isolation (local Supabase, needs Docker):** `bunx supabase start && bun run test:rls`
 - **E2E / Browser Tests:** Pending
 - **Build / Bundle:** `bun run build`
 
@@ -79,8 +80,8 @@ Allowed statuses: `PASS`, `FAIL`, `BLOCKED`, `NOT_APPLICABLE` (`NOT_APPLICABLE` 
 | Gate | Status | Command or journey | Evidence | Blocker |
 | :--- | :--- | :--- | :--- | :--- |
 | Session Lifecycle | BLOCKED | Supabase Auth sign-in, token refresh, sign-out | Schema scaffolded; live Supabase project credentials pending | Needs `$EXPO_PUBLIC_SUPABASE_URL` |
-| Access & Role Boundaries | BLOCKED | RLS policy enforcement on `sessions`, `bounces`, `strokes`, `coaching_reports` | SQL RLS policies defined in `supabase/migrations/0001_initial_mr_pong_schema.sql` | Needs live Supabase DB run |
+| Access & Role Boundaries | PASS | `bun run test:rls` | Verified 2026-11-30 against local Supabase (Postgres 17): anon 42501/401 on 6 tables; cross-tenant select/insert/update/delete/re-parent blocked; rally-videos & avatars cross-tenant writes blocked | None |
 | UI State Completeness | BLOCKED | Empty, calibrating, recording, analyzing, and report states | State models defined in `apps/mobile`; visual capture pending | Needs live UI run |
-| Tenant Isolation | BLOCKED | User A cannot read/write User B sessions via Supabase RLS | `auth.uid() = user_id` policy written | Needs live Supabase DB run |
+| Tenant Isolation | PASS | `bun run test:rls` | Verified 2026-11-30 against local Supabase (Postgres 17): anon 42501/401 on 6 tables; cross-tenant select/insert/update/delete/re-parent blocked; rally-videos & avatars cross-tenant writes blocked | None |
 | Data Persistence (CRUD) | BLOCKED | Persist session analysis result & reload | Contract verified in unit tests; live DB roundtrip pending | Needs live Supabase DB run |
 | Billing & Webhooks | NOT_APPLICABLE | No billing/subscriptions in v1 (`docs/PRODUCT.md` scope) | N/A for v1 | Out of scope for v1 |
