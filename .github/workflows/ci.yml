@@ -45,3 +45,30 @@ jobs:
 
       - name: Run workspace build verification
         run: bun run build
+
+  rls-integration:
+    name: Supabase RLS Tenant Isolation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start local Supabase (applies migrations 0001-0003 and seed.sql)
+        run: supabase start
+
+      - name: Run RLS tenant isolation suite
+        run: bun run test:rls
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup
