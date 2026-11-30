@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "bun -e \"import fs from 'node:fs'; const files=['package.json','tsconfig.json','apps/mobile/package.json','apps/mobile/app.json']; for (const f of files) JSON.parse(fs.readFileSync(f,'utf8')); console.log('JSON manifest validation passed.');\" && python -m ruff check ml/src ml/tests services/api",
     "test": "bun test",
+    "test:rls": "bun tests/integration/run-rls.ts",
     "test:py": "python -m unittest discover -s ml/tests -t . && python -m unittest discover -s services/api/tests -t .",
     "build": "tsc --noEmit && python -m compileall -q ml/src services/api"
   },
