@@ -63,5 +63,5 @@ declare const Bun: {
   spawnSync(
     cmd: string[],
     opts?: { env?: Record<string, string | undefined>; stdout?: "pipe" | "inherit"; stderr?: "pipe" | "inherit" }
-  ): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
+  ): { exitCode: number | null; success: boolean; stdout: Uint8Array; stderr: Uint8Array };
 };

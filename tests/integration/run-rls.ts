@@ -59,4 +59,4 @@ const result = Bun.spawnSync(["bun", "test", "--timeout", "30000", "tests/integr
   },
 });
 
-process.exit(result.exitCode);
+process.exit(result.success ? 0 : result.exitCode || 1);
