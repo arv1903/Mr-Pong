@@ -4,6 +4,8 @@
 // Module scope: keeps top-level names (e.g. `status`) from clashing with lib DOM globals.
 export {};
 
+import { assertLoopback } from "./local-supabase";
+
 const status = Bun.spawnSync(["bun", "x", "supabase", "status", "-o", "env"], {
   stdout: "pipe",
   stderr: "pipe",
@@ -36,12 +38,12 @@ const dbUrl = required("DB_URL");
 const anonKey = required("ANON_KEY", "PUBLISHABLE_KEY");
 const serviceRoleKey = required("SERVICE_ROLE_KEY", "SECRET_KEY");
 
-for (const url of [apiUrl, dbUrl]) {
-  const hostname = new URL(url).hostname;
-  if (hostname !== "127.0.0.1" && hostname !== "localhost") {
-    console.error(`Refusing to run RLS suite against non-local Supabase: ${hostname}`);
-    process.exit(1);
-  }
+try {
+  assertLoopback(apiUrl);
+  assertLoopback(dbUrl);
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
 }
 
 const result = Bun.spawnSync(["bun", "test", "--timeout", "30000", "tests/integration/rls-tenant-isolation.test.ts"], {

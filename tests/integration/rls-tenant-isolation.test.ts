@@ -2,6 +2,7 @@
 // Run via `bun run test:rls`; plain `bun test` skips this suite.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL, type SqlClient } from "bun";
+import { assertLoopback } from "./local-supabase";
 
 const RLS_ENABLED = process.env.MR_PONG_RLS === "1";
 
@@ -191,6 +192,8 @@ describe.skipIf(!RLS_ENABLED)("SCRUM-58: Supabase RLS tenant isolation", () => {
     if (!LOCAL_SUPABASE_API_URL || !LOCAL_SUPABASE_DB_URL || !LOCAL_SUPABASE_ANON_KEY || !LOCAL_SUPABASE_SERVICE_ROLE_KEY) {
       throw new Error("Run this suite via: bun run test:rls");
     }
+    assertLoopback(LOCAL_SUPABASE_API_URL);
+    assertLoopback(LOCAL_SUPABASE_DB_URL);
     API = LOCAL_SUPABASE_API_URL;
     ANON_KEY = LOCAL_SUPABASE_ANON_KEY;
     SERVICE_ROLE_KEY = LOCAL_SUPABASE_SERVICE_ROLE_KEY;
