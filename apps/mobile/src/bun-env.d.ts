@@ -13,6 +13,7 @@ declare module "bun:test" {
     toHaveLength(expected: number): void;
     toThrow(expected?: unknown): void;
     toBeDefined(): void;
+    toContain(expected: unknown): void;
   };
 }
 

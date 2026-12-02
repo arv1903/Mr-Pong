@@ -413,25 +413,26 @@ describe.skipIf(!RLS_ENABLED)("SCRUM-58: Supabase RLS tenant isolation", () => {
       headers: { ...userHeaders(b), "Content-Type": "video/mp4" },
       body: new Uint8Array([1, 2, 3]),
     });
-    await forged.text();
-    expect(forged.ok).toBe(false);
+    expect(forged.status).toBe(400);
+    expect(await forged.text()).toContain("new row violates row-level security policy");
 
     const overwrite = await fetch(objectUrl, {
       method: "PUT",
       headers: { ...userHeaders(b), "Content-Type": "video/mp4", "x-upsert": "true" },
       body: new Uint8Array([1, 2, 3]),
     });
-    await overwrite.text();
-    expect(overwrite.ok).toBe(false);
+    expect(overwrite.status).toBe(400);
+    expect(await overwrite.text()).toContain("new row violates row-level security policy");
 
     const crossRead = await fetch(`${API}/storage/v1/object/authenticated/rally-videos/${a.id}/rls-test.mp4`, {
       headers: userHeaders(b),
     });
-    await crossRead.arrayBuffer();
-    expect(crossRead.ok).toBe(false);
+    expect(crossRead.status).toBe(400);
+    expect(await crossRead.text()).toContain("Object not found");
 
     const crossDelete = await fetch(objectUrl, { method: "DELETE", headers: userHeaders(b) });
-    await crossDelete.text();
+    expect(crossDelete.status).toBe(400);
+    expect(await crossDelete.text()).toContain("Access denied");
 
     const ownRead = await fetch(`${API}/storage/v1/object/authenticated/rally-videos/${a.id}/rls-test.mp4`, {
       headers: userHeaders(a),
@@ -459,19 +460,20 @@ describe.skipIf(!RLS_ENABLED)("SCRUM-58: Supabase RLS tenant isolation", () => {
       headers: { ...userHeaders(b), "Content-Type": "image/png" },
       body: new Uint8Array([1, 2, 3]),
     });
-    await forged.text();
-    expect(forged.ok).toBe(false);
+    expect(forged.status).toBe(400);
+    expect(await forged.text()).toContain("new row violates row-level security policy");
 
     const overwrite = await fetch(objectUrl, {
       method: "PUT",
       headers: { ...userHeaders(b), "Content-Type": "image/png", "x-upsert": "true" },
       body: new Uint8Array([1, 2, 3]),
     });
-    await overwrite.text();
-    expect(overwrite.ok).toBe(false);
+    expect(overwrite.status).toBe(400);
+    expect(await overwrite.text()).toContain("new row violates row-level security policy");
 
     const crossDelete = await fetch(objectUrl, { method: "DELETE", headers: userHeaders(b) });
-    await crossDelete.text();
+    expect(crossDelete.status).toBe(400);
+    expect(await crossDelete.text()).toContain("Access denied");
 
     const publicRead = await fetch(`${API}/storage/v1/object/public/avatars/${a.id}/avatar.png`);
     expect(publicRead.status).toBe(200);
