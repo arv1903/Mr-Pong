@@ -230,6 +230,57 @@ class ErrorResponseSchema(BaseModel):
     detail: str
 
 
+class ProfileResponseSchema(BaseModel):
+    """Player profile data for GET /api/v1/profile."""
+
+    id: str
+    email: str
+    display_name: str
+    username: str | None
+    bio: str
+    club: str
+    height_cm: float | None
+    dominant_hand: str
+    grip_type: str
+    playing_style: str
+    preferred_camera_preset: CameraPreset
+    avatar_url: str | None
+    created_at: str
+    updated_at: str
+
+
+class UpdateProfileRequestSchema(BaseModel):
+    """Request payload for PATCH /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = None
+    username: str | None = None
+    bio: str | None = None
+    club: str | None = None
+    height_cm: float | None = None
+    dominant_hand: str | None = None
+    grip_type: str | None = None
+    playing_style: str | None = None
+    preferred_camera_preset: CameraPreset | None = None
+    avatar_url: str | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _require_non_empty_display_name(cls, value: str | None) -> str | None:
+        if value is not None and (not value or not value.strip()):
+            raise ValueError("display_name must be non-empty if provided")
+        return value.strip() if value else None
+
+    @field_validator("height_cm")
+    @classmethod
+    def _validate_height_cm(cls, value: float | None) -> float | None:
+        if value is not None:
+            if not isinstance(value, (int, float)) or not (100.0 <= value <= 250.0):
+                raise ValueError("height_cm must be in [100.0, 250.0] if provided")
+        return value
+
+
 def parse_analyze_session_payload(
     payload: dict[str, Any],
 ) -> tuple[str, TableCalibrationCorners, list[BallObservation], list[PoseKeypointsFrame]]:
@@ -241,6 +292,18 @@ def parse_analyze_session_payload(
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
     return parsed.to_domain()
+
+
+def parse_update_profile_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate and deserialize a JSON profile update request."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload must be a JSON object")
+    try:
+        parsed = UpdateProfileRequestSchema.model_validate(payload)
+    except ValidationError as exc:
+        raise ValueError(str(exc)) from exc
+    # Return only non-None fields
+    return {k: v for k, v in parsed.model_dump().items() if v is not None}
 
 
 def serialize_analysis_result(result: SessionAnalysisResult) -> dict[str, Any]:

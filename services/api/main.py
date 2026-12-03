@@ -6,10 +6,11 @@ import os
 import sys
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+import httpx
 import uvicorn
 
 sys.path.insert(
@@ -31,7 +32,10 @@ from services.api.schemas import (  # noqa: E402
     AnalyzeSessionResponseSchema,
     ErrorResponseSchema,
     HealthResponseSchema,
+    ProfileResponseSchema,
+    UpdateProfileRequestSchema,
     parse_analyze_session_payload,
+    parse_update_profile_payload,
     serialize_analysis_result,
 )
 
@@ -165,6 +169,109 @@ def post_analyze_session(
         pose_frames=pose_frames,
     )
     return serialize_analysis_result(result)
+
+
+@app.get(
+    "/api/v1/profile",
+    response_model=ProfileResponseSchema,
+    responses={
+        401: {"model": ErrorResponseSchema},
+        404: {"model": ErrorResponseSchema},
+    },
+)
+async def get_profile(
+    user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+) -> dict[str, Any]:
+    """Retrieve the authenticated user's profile settings."""
+    supabase_url = os.environ.get("SUPABASE_URL", "")
+    service_role_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+    
+    if not supabase_url or not service_role_key:
+        raise HTTPException(
+            status_code=500,
+            detail="Server configuration missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY",
+        )
+
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"{supabase_url.rstrip('/')}/rest/v1/profiles",
+            headers={
+                "apikey": service_role_key,
+                "Authorization": f"Bearer {service_role_key}",
+            },
+            params={"id": f"eq.{user.user_id}", "select": "*"},
+        )
+
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=f"Failed to fetch profile: {response.text}",
+            )
+
+        profiles = response.json()
+        if not profiles or len(profiles) == 0:
+            raise HTTPException(status_code=404, detail="Profile not found")
+
+        return profiles[0]
+
+
+@app.patch(
+    "/api/v1/profile",
+    response_model=ProfileResponseSchema,
+    responses={
+        401: {"model": ErrorResponseSchema},
+        404: {"model": ErrorResponseSchema},
+        422: {"model": ErrorResponseSchema},
+    },
+)
+async def update_profile(
+    request: UpdateProfileRequestSchema,
+    user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+) -> dict[str, Any]:
+    """Update the authenticated user's profile settings."""
+    supabase_url = os.environ.get("SUPABASE_URL", "")
+    service_role_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+    
+    if not supabase_url or not service_role_key:
+        raise HTTPException(
+            status_code=500,
+            detail="Server configuration missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY",
+        )
+
+    update_fields = parse_update_profile_payload(request.model_dump())
+    if not update_fields:
+        raise HTTPException(status_code=422, detail="No fields provided to update")
+
+    # Add updated_at timestamp
+    update_fields["updated_at"] = "now()"
+
+    async with httpx.AsyncClient() as client:
+        response = await client.patch(
+            f"{supabase_url.rstrip('/')}/rest/v1/profiles",
+            headers={
+                "apikey": service_role_key,
+                "Authorization": f"Bearer {service_role_key}",
+                "Content-Type": "application/json",
+                "Prefer": "return=representation",
+            },
+            params={"id": f"eq.{user.user_id}"},
+            json=update_fields,
+        )
+
+        if response.status_code == 404:
+            raise HTTPException(status_code=404, detail="Profile not found")
+
+        if response.status_code not in (200, 201):
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=f"Failed to update profile: {response.text}",
+            )
+
+        profiles = response.json()
+        if not profiles or len(profiles) == 0:
+            raise HTTPException(status_code=404, detail="Profile not found after update")
+
+        return profiles[0]
 
 
 def main() -> None:
