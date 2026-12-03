@@ -5,13 +5,13 @@ from __future__ import annotations
 import os
 import sys
 import time
-import unittest
 from typing import Any
+import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
+import jwt
 
 sys.path.insert(
     0,
