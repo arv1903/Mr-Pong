@@ -233,6 +233,11 @@ class ErrorResponseSchema(BaseModel):
     detail: str
 
 
+PROFILE_BIO_MAX_LENGTH = 500
+PROFILE_CLUB_MAX_LENGTH = 100
+PROFILE_USERNAME_MAX_LENGTH = 50
+
+
 class ProfileResponseSchema(BaseModel):
     """Player profile data for GET /api/v1/profile."""
 
@@ -268,23 +273,42 @@ class UpdateProfileRequestSchema(BaseModel):
     preferred_camera_preset: CameraPreset | None = None
     avatar_url: str | None = None
 
-    @field_validator("display_name")
+    @field_validator(
+        "display_name",
+        "bio",
+        "club",
+        "dominant_hand",
+        "grip_type",
+        "playing_style",
+        "preferred_camera_preset",
+        mode="before",
+    )
     @classmethod
-    def _require_non_empty_display_name(cls, value: str | None) -> str | None:
-        if value is not None and value == "":
-            raise ValueError("display_name cannot be empty")
-        if value is not None:
-            stripped = value.strip()
-            if not stripped:
-                raise ValueError("display_name cannot be whitespace only")
-            return stripped
+    def _reject_null_for_required_columns(cls, value: Any, info: Any) -> Any:
+        if value is None:
+            raise ValueError(f"{info.field_name} cannot be null")
         return value
 
-    @field_validator("bio", "club")
+    @field_validator("display_name")
     @classmethod
-    def _reject_null_for_required_text(cls, value: str | None, info: Any) -> str | None:
-        if value is None:
-            raise ValueError(f"{info.field_name} cannot be null (use empty string to clear)")
+    def _require_non_empty_display_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("display_name cannot be empty or whitespace only")
+        return stripped
+
+    @field_validator("bio")
+    @classmethod
+    def _limit_bio(cls, value: str) -> str:
+        if len(value) > PROFILE_BIO_MAX_LENGTH:
+            raise ValueError(f"bio must be {PROFILE_BIO_MAX_LENGTH} characters or less")
+        return value
+
+    @field_validator("club")
+    @classmethod
+    def _limit_club(cls, value: str) -> str:
+        if len(value) > PROFILE_CLUB_MAX_LENGTH:
+            raise ValueError(f"club must be {PROFILE_CLUB_MAX_LENGTH} characters or less")
         return value
 
     @field_validator("height_cm")
@@ -298,8 +322,8 @@ class UpdateProfileRequestSchema(BaseModel):
     @field_validator("username")
     @classmethod
     def _validate_username(cls, value: str | None) -> str | None:
-        if value is not None and len(value) > 50:
-            raise ValueError("username must be 50 characters or less")
+        if value is not None and len(value) > PROFILE_USERNAME_MAX_LENGTH:
+            raise ValueError(f"username must be {PROFILE_USERNAME_MAX_LENGTH} characters or less")
         return value
 
 
