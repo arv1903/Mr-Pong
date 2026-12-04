@@ -19,6 +19,7 @@ class AuthenticatedUser:
     email: str | None
     role: str
     raw_claims: dict[str, Any]
+    raw_token: str
 
 
 class JwtAuthError(Exception):
@@ -125,6 +126,7 @@ def verify_supabase_jwt(
         email=email if isinstance(email, str) else None,
         role=role if isinstance(role, str) else "authenticated",
         raw_claims=claims,
+        raw_token=raw_token,
     )
 
 

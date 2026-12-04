@@ -14,7 +14,10 @@ from mr_pong_ml.schemas import (
     CoachingCategory,
     CoachingSeverity,
     DepthZone,
+    DominantHand,
+    GripType,
     LateralZone,
+    PlayingStyle,
     Point2D,
     PoseKeypointsFrame,
     SessionAnalysisResult,
@@ -240,9 +243,9 @@ class ProfileResponseSchema(BaseModel):
     bio: str
     club: str
     height_cm: float | None
-    dominant_hand: str
-    grip_type: str
-    playing_style: str
+    dominant_hand: DominantHand
+    grip_type: GripType
+    playing_style: PlayingStyle
     preferred_camera_preset: CameraPreset
     avatar_url: str | None
     created_at: str
@@ -259,18 +262,30 @@ class UpdateProfileRequestSchema(BaseModel):
     bio: str | None = None
     club: str | None = None
     height_cm: float | None = None
-    dominant_hand: str | None = None
-    grip_type: str | None = None
-    playing_style: str | None = None
+    dominant_hand: DominantHand | None = None
+    grip_type: GripType | None = None
+    playing_style: PlayingStyle | None = None
     preferred_camera_preset: CameraPreset | None = None
     avatar_url: str | None = None
 
     @field_validator("display_name")
     @classmethod
     def _require_non_empty_display_name(cls, value: str | None) -> str | None:
-        if value is not None and (not value or not value.strip()):
-            raise ValueError("display_name must be non-empty if provided")
-        return value.strip() if value else None
+        if value is not None and value == "":
+            raise ValueError("display_name cannot be empty")
+        if value is not None:
+            stripped = value.strip()
+            if not stripped:
+                raise ValueError("display_name cannot be whitespace only")
+            return stripped
+        return value
+
+    @field_validator("bio", "club")
+    @classmethod
+    def _reject_null_for_required_text(cls, value: str | None, info: Any) -> str | None:
+        if value is None:
+            raise ValueError(f"{info.field_name} cannot be null (use empty string to clear)")
+        return value
 
     @field_validator("height_cm")
     @classmethod
@@ -278,6 +293,13 @@ class UpdateProfileRequestSchema(BaseModel):
         if value is not None:
             if not isinstance(value, (int, float)) or not (100.0 <= value <= 250.0):
                 raise ValueError("height_cm must be in [100.0, 250.0] if provided")
+        return value
+
+    @field_validator("username")
+    @classmethod
+    def _validate_username(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > 50:
+            raise ValueError("username must be 50 characters or less")
         return value
 
 
@@ -302,8 +324,8 @@ def parse_update_profile_payload(payload: dict[str, Any]) -> dict[str, Any]:
         parsed = UpdateProfileRequestSchema.model_validate(payload)
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
-    # Return only non-None fields
-    return {k: v for k, v in parsed.model_dump().items() if v is not None}
+    # Return only fields that were explicitly set in the request
+    return parsed.model_dump(mode="json", exclude_unset=True)
 
 
 def serialize_analysis_result(result: SessionAnalysisResult) -> dict[str, Any]:

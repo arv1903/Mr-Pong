@@ -6,7 +6,7 @@ import os
 import sys
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 import httpx
@@ -127,8 +127,8 @@ def handle_analyze_session(
             "detail": exc.detail,
         }
     try:
-        session_id, calibration, ball_observations, pose_frames = (
-            parse_analyze_session_payload(payload)
+        session_id, calibration, ball_observations, pose_frames = parse_analyze_session_payload(
+            payload
         )
         result = analyze_rally_session(
             session_id=session_id,
@@ -177,42 +177,68 @@ def post_analyze_session(
     responses={
         401: {"model": ErrorResponseSchema},
         404: {"model": ErrorResponseSchema},
+        502: {"model": ErrorResponseSchema},
     },
 )
 async def get_profile(
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
-) -> dict[str, Any]:
-    """Retrieve the authenticated user's profile settings."""
+) -> JSONResponse:
+    """Retrieve the authenticated user's profile settings via RLS-protected query."""
     supabase_url = os.environ.get("SUPABASE_URL", "")
-    service_role_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-    
-    if not supabase_url or not service_role_key:
-        raise HTTPException(
+    anon_key = os.environ.get("SUPABASE_ANON_KEY", "")
+
+    if not supabase_url or not anon_key:
+        return JSONResponse(
             status_code=500,
-            detail="Server configuration missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY",
-        )
-
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"{supabase_url.rstrip('/')}/rest/v1/profiles",
-            headers={
-                "apikey": service_role_key,
-                "Authorization": f"Bearer {service_role_key}",
+            content={
+                "error": "server_configuration_error",
+                "detail": "Server configuration missing SUPABASE_URL or SUPABASE_ANON_KEY",
             },
-            params={"id": f"eq.{user.user_id}", "select": "*"},
         )
 
-        if response.status_code != 200:
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Failed to fetch profile: {response.text}",
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{supabase_url.rstrip('/')}/rest/v1/profiles",
+                headers={
+                    "apikey": anon_key,
+                    "Authorization": f"Bearer {user.raw_token}",
+                },
+                params={"id": f"eq.{user.user_id}", "select": "*"},
+                timeout=10.0,
             )
 
-        profiles = response.json()
-        if not profiles or len(profiles) == 0:
-            raise HTTPException(status_code=404, detail="Profile not found")
-
-        return profiles[0]
+            if response.status_code == 200:
+                profiles = response.json()
+                if not profiles or len(profiles) == 0:
+                    return JSONResponse(
+                        status_code=404,
+                        content={"error": "not_found", "detail": "Profile not found"},
+                    )
+                return JSONResponse(status_code=200, content=profiles[0])
+            elif response.status_code in (401, 403):
+                return JSONResponse(
+                    status_code=401,
+                    content={"error": "unauthorized", "detail": "Authentication failed"},
+                )
+            else:
+                # Log upstream error server-side (not shown to client)
+                print(
+                    f"[ERROR] Supabase profiles GET failed: {response.status_code} {response.text}"
+                )
+                return JSONResponse(
+                    status_code=502,
+                    content={
+                        "error": "upstream_error",
+                        "detail": "Failed to fetch profile from database",
+                    },
+                )
+    except httpx.RequestError as exc:
+        print(f"[ERROR] Supabase request error: {exc}")
+        return JSONResponse(
+            status_code=502,
+            content={"error": "upstream_error", "detail": "Database connection failed"},
+        )
 
 
 @app.patch(
@@ -221,57 +247,94 @@ async def get_profile(
     responses={
         401: {"model": ErrorResponseSchema},
         404: {"model": ErrorResponseSchema},
+        409: {"model": ErrorResponseSchema},
         422: {"model": ErrorResponseSchema},
+        502: {"model": ErrorResponseSchema},
     },
 )
 async def update_profile(
     request: UpdateProfileRequestSchema,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
-) -> dict[str, Any]:
-    """Update the authenticated user's profile settings."""
+) -> JSONResponse:
+    """Update the authenticated user's profile settings via RLS-protected mutation."""
     supabase_url = os.environ.get("SUPABASE_URL", "")
-    service_role_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-    
-    if not supabase_url or not service_role_key:
-        raise HTTPException(
+    anon_key = os.environ.get("SUPABASE_ANON_KEY", "")
+
+    if not supabase_url or not anon_key:
+        return JSONResponse(
             status_code=500,
-            detail="Server configuration missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY",
+            content={
+                "error": "server_configuration_error",
+                "detail": "Server configuration missing SUPABASE_URL or SUPABASE_ANON_KEY",
+            },
         )
 
     update_fields = parse_update_profile_payload(request.model_dump())
     if not update_fields:
-        raise HTTPException(status_code=422, detail="No fields provided to update")
-
-    # Add updated_at timestamp
-    update_fields["updated_at"] = "now()"
-
-    async with httpx.AsyncClient() as client:
-        response = await client.patch(
-            f"{supabase_url.rstrip('/')}/rest/v1/profiles",
-            headers={
-                "apikey": service_role_key,
-                "Authorization": f"Bearer {service_role_key}",
-                "Content-Type": "application/json",
-                "Prefer": "return=representation",
-            },
-            params={"id": f"eq.{user.user_id}"},
-            json=update_fields,
+        return JSONResponse(
+            status_code=422,
+            content={"error": "validation_error", "detail": "No fields provided to update"},
         )
 
-        if response.status_code == 404:
-            raise HTTPException(status_code=404, detail="Profile not found")
+    # Do NOT set updated_at - migration 0004 trigger handles it
 
-        if response.status_code not in (200, 201):
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Failed to update profile: {response.text}",
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.patch(
+                f"{supabase_url.rstrip('/')}/rest/v1/profiles",
+                headers={
+                    "apikey": anon_key,
+                    "Authorization": f"Bearer {user.raw_token}",
+                    "Content-Type": "application/json",
+                    "Prefer": "return=representation",
+                },
+                params={"id": f"eq.{user.user_id}"},
+                json=update_fields,
+                timeout=10.0,
             )
 
-        profiles = response.json()
-        if not profiles or len(profiles) == 0:
-            raise HTTPException(status_code=404, detail="Profile not found after update")
-
-        return profiles[0]
+            if response.status_code == 200:
+                profiles = response.json()
+                if not profiles or len(profiles) == 0:
+                    return JSONResponse(
+                        status_code=404,
+                        content={"error": "not_found", "detail": "Profile not found"},
+                    )
+                return JSONResponse(status_code=200, content=profiles[0])
+            elif response.status_code in (401, 403):
+                return JSONResponse(
+                    status_code=401,
+                    content={"error": "unauthorized", "detail": "Authentication failed"},
+                )
+            elif response.status_code == 409:
+                return JSONResponse(
+                    status_code=409,
+                    content={"error": "conflict", "detail": "Username already taken"},
+                )
+            elif response.status_code in (400, 422):
+                # PostgREST validation error (e.g., CHECK constraint violation)
+                print(f"[ERROR] Supabase profiles PATCH validation failed: {response.text}")
+                return JSONResponse(
+                    status_code=422,
+                    content={"error": "validation_error", "detail": "Invalid profile data"},
+                )
+            else:
+                print(
+                    f"[ERROR] Supabase profiles PATCH failed: {response.status_code} {response.text}"
+                )
+                return JSONResponse(
+                    status_code=502,
+                    content={
+                        "error": "upstream_error",
+                        "detail": "Failed to update profile in database",
+                    },
+                )
+    except httpx.RequestError as exc:
+        print(f"[ERROR] Supabase request error: {exc}")
+        return JSONResponse(
+            status_code=502,
+            content={"error": "upstream_error", "detail": "Database connection failed"},
+        )
 
 
 def main() -> None:

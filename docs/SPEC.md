@@ -36,6 +36,9 @@
 | `apps/mobile` — `/session/[id]` | Authenticated | Player, Coach | Skia 2D ITTF bounce heatmap, stroke classification breakdown, and coaching drills |
 | `services/api` — `GET /health` | Public | All | Health and ML pipeline readiness probe |
 | `services/api` — `POST /api/v1/sessions/analyze` | Authenticated | Player, Coach | Run TrackNet bounce projection, pose stroke classification, and deterministic coaching |
+| `services/api` — `GET /api/v1/profile` | Authenticated | Player, Coach | Retrieve authenticated user's profile settings via RLS-protected query |
+| `services/api` — `PATCH /api/v1/profile` | Authenticated | Player, Coach | Update authenticated user's profile settings via RLS-protected mutation |
+| `services/api` — `GET /api/v1/home-summary` | Authenticated | Player, Coach | Retrieve home screen summary with session streak and aggregate statistics |
 
 ## Required Test Accounts & Seeding
 
