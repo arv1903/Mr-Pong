@@ -294,7 +294,7 @@ class TestMrPongApi(unittest.TestCase):
             os.environ,
             {
                 "SUPABASE_URL": "https://test.supabase.co",
-                "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
+                "SUPABASE_ANON_KEY": "test-anon-key",
             },
         ):
             with patch("services.api.main.httpx.AsyncClient") as mock_client_class:
@@ -307,7 +307,17 @@ class TestMrPongApi(unittest.TestCase):
                     headers={"Authorization": f"Bearer {token}"},
                 )
 
+                sent = mock_client.__aenter__.return_value.get.call_args
+
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            sent.kwargs["headers"],
+            {"apikey": "test-anon-key", "Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(
+            sent.kwargs["params"],
+            {"id": "eq.00000000-0000-0000-0000-0000000000a1", "select": "*"},
+        )
         body = response.json()
         self.assertEqual(body["id"], "00000000-0000-0000-0000-0000000000a1")
         self.assertEqual(body["email"], "tenant-a@mr-pong.local")
@@ -346,7 +356,7 @@ class TestMrPongApi(unittest.TestCase):
             os.environ,
             {
                 "SUPABASE_URL": "https://test.supabase.co",
-                "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
+                "SUPABASE_ANON_KEY": "test-anon-key",
             },
         ):
             with patch("services.api.main.httpx.AsyncClient") as mock_client_class:
