@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+import logging
 import os
 import sys
 from typing import Annotated, Any
@@ -39,8 +42,21 @@ from services.api.schemas import (  # noqa: E402
 )
 
 MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024
+UPSTREAM_TIMEOUT_S = 10.0
+
+logger = logging.getLogger("mr_pong.api")
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """Own one pooled httpx client for PostgREST calls."""
+    async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT_S) as client:
+        application.state.http_client = client
+        yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Mr-Pong Analysis API",
     version="0.1.0",
     description=(
@@ -180,6 +196,7 @@ def post_analyze_session(
     },
 )
 async def get_profile(
+    raw: Request,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
 ) -> JSONResponse:
     """Retrieve the authenticated user's profile settings via RLS-protected query."""
@@ -196,44 +213,40 @@ async def get_profile(
         )
 
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{supabase_url.rstrip('/')}/rest/v1/profiles",
-                headers={
-                    "apikey": anon_key,
-                    "Authorization": f"Bearer {user.raw_token}",
-                },
-                params={"id": f"eq.{user.user_id}", "select": "*"},
-                timeout=10.0,
-            )
+        response = await raw.app.state.http_client.get(
+            f"{supabase_url.rstrip('/')}/rest/v1/profiles",
+            headers={
+                "apikey": anon_key,
+                "Authorization": f"Bearer {user.raw_token}",
+            },
+            params={"id": f"eq.{user.user_id}", "select": "*"},
+        )
 
-            if response.status_code == 200:
-                profiles = response.json()
-                if not profiles or len(profiles) == 0:
-                    return JSONResponse(
-                        status_code=404,
-                        content={"error": "not_found", "detail": "Profile not found"},
-                    )
-                return JSONResponse(status_code=200, content=profiles[0])
-            elif response.status_code in (401, 403):
+        if response.status_code == 200:
+            profiles = response.json()
+            if not profiles or len(profiles) == 0:
                 return JSONResponse(
-                    status_code=401,
-                    content={"error": "unauthorized", "detail": "Authentication failed"},
+                    status_code=404,
+                    content={"error": "not_found", "detail": "Profile not found"},
                 )
-            else:
-                # Log upstream error server-side (not shown to client)
-                print(
-                    f"[ERROR] Supabase profiles GET failed: {response.status_code} {response.text}"
-                )
-                return JSONResponse(
-                    status_code=502,
-                    content={
-                        "error": "upstream_error",
-                        "detail": "Failed to fetch profile from database",
-                    },
-                )
+            return JSONResponse(status_code=200, content=profiles[0])
+        elif response.status_code in (401, 403):
+            return JSONResponse(
+                status_code=401,
+                content={"error": "unauthorized", "detail": "Authentication failed"},
+            )
+        else:
+            # Upstream text is logged server-side only
+            logger.error("Supabase profiles GET failed: %s %s", response.status_code, response.text)
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "error": "upstream_error",
+                    "detail": "Failed to fetch profile from database",
+                },
+            )
     except httpx.RequestError as exc:
-        print(f"[ERROR] Supabase request error: {exc}")
+        logger.error("Supabase request error: %s", exc)
         return JSONResponse(
             status_code=502,
             content={"error": "upstream_error", "detail": "Database connection failed"},
@@ -253,6 +266,7 @@ async def get_profile(
 )
 async def update_profile(
     request: UpdateProfileRequestSchema,
+    raw: Request,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
 ) -> JSONResponse:
     """Update the authenticated user's profile settings via RLS-protected mutation."""
@@ -278,59 +292,56 @@ async def update_profile(
     # Do NOT set updated_at - migration 0004 trigger handles it
 
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.patch(
-                f"{supabase_url.rstrip('/')}/rest/v1/profiles",
-                headers={
-                    "apikey": anon_key,
-                    "Authorization": f"Bearer {user.raw_token}",
-                    "Content-Type": "application/json",
-                    "Prefer": "return=representation",
-                },
-                params={"id": f"eq.{user.user_id}"},
-                json=update_fields,
-                timeout=10.0,
-            )
+        response = await raw.app.state.http_client.patch(
+            f"{supabase_url.rstrip('/')}/rest/v1/profiles",
+            headers={
+                "apikey": anon_key,
+                "Authorization": f"Bearer {user.raw_token}",
+                "Content-Type": "application/json",
+                "Prefer": "return=representation",
+            },
+            params={"id": f"eq.{user.user_id}"},
+            json=update_fields,
+        )
 
-            if response.status_code == 200:
-                profiles = response.json()
-                if not profiles or len(profiles) == 0:
-                    return JSONResponse(
-                        status_code=404,
-                        content={"error": "not_found", "detail": "Profile not found"},
-                    )
-                return JSONResponse(status_code=200, content=profiles[0])
-            elif response.status_code in (401, 403):
+        if response.status_code == 200:
+            profiles = response.json()
+            if not profiles or len(profiles) == 0:
                 return JSONResponse(
-                    status_code=401,
-                    content={"error": "unauthorized", "detail": "Authentication failed"},
+                    status_code=404,
+                    content={"error": "not_found", "detail": "Profile not found"},
                 )
-            elif response.status_code == 409:
-                return JSONResponse(
-                    status_code=409,
-                    content={"error": "conflict", "detail": "Username already taken"},
-                )
-            elif response.status_code in (400, 422):
-                # PostgREST validation error (e.g., CHECK constraint violation)
-                print(f"[ERROR] Supabase profiles PATCH validation failed: {response.text}")
-                return JSONResponse(
-                    status_code=422,
-                    content={"error": "validation_error", "detail": "Invalid profile data"},
-                )
-            else:
-                print(
-                    "[ERROR] Supabase profiles PATCH failed: "
-                    f"{response.status_code} {response.text}"
-                )
-                return JSONResponse(
-                    status_code=502,
-                    content={
-                        "error": "upstream_error",
-                        "detail": "Failed to update profile in database",
-                    },
-                )
+            return JSONResponse(status_code=200, content=profiles[0])
+        elif response.status_code in (401, 403):
+            return JSONResponse(
+                status_code=401,
+                content={"error": "unauthorized", "detail": "Authentication failed"},
+            )
+        elif response.status_code == 409:
+            return JSONResponse(
+                status_code=409,
+                content={"error": "conflict", "detail": "Username already taken"},
+            )
+        elif response.status_code in (400, 422):
+            # PostgREST validation error (e.g., CHECK constraint violation)
+            logger.error("Supabase profiles PATCH validation failed: %s", response.text)
+            return JSONResponse(
+                status_code=422,
+                content={"error": "validation_error", "detail": "Invalid profile data"},
+            )
+        else:
+            logger.error(
+                "Supabase profiles PATCH failed: %s %s", response.status_code, response.text
+            )
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "error": "upstream_error",
+                    "detail": "Failed to update profile in database",
+                },
+            )
     except httpx.RequestError as exc:
-        print(f"[ERROR] Supabase request error: {exc}")
+        logger.error("Supabase request error: %s", exc)
         return JSONResponse(
             status_code=502,
             content={"error": "upstream_error", "detail": "Database connection failed"},
