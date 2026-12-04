@@ -316,18 +316,6 @@ def parse_analyze_session_payload(
     return parsed.to_domain()
 
 
-def parse_update_profile_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Validate and deserialize a JSON profile update request."""
-    if not isinstance(payload, dict):
-        raise ValueError("Payload must be a JSON object")
-    try:
-        parsed = UpdateProfileRequestSchema.model_validate(payload)
-    except ValidationError as exc:
-        raise ValueError(str(exc)) from exc
-    # Return only fields that were explicitly set in the request
-    return parsed.model_dump(mode="json", exclude_unset=True)
-
-
 def serialize_analysis_result(result: SessionAnalysisResult) -> dict[str, Any]:
     """Serialize SessionAnalysisResult into a validated JSON-compatible dictionary."""
     data = asdict(result)

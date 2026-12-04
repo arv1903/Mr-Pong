@@ -364,23 +364,54 @@ class TestMrPongApi(unittest.TestCase):
                 mock_client.__aenter__.return_value.patch = AsyncMock(return_value=mock_response)
                 mock_client_class.return_value = mock_client
 
+                payload = {
+                    "display_name": "Updated Name",
+                    "bio": "Updated bio",
+                    "club": "New Club",
+                    "height_cm": 180.0,
+                    "preferred_camera_preset": "end_line",
+                }
                 response = self.client.patch(
                     "/api/v1/profile",
                     headers={"Authorization": f"Bearer {token}"},
-                    json={
-                        "display_name": "Updated Name",
-                        "bio": "Updated bio",
-                        "club": "New Club",
-                        "height_cm": 180.0,
-                        "preferred_camera_preset": "end_line",
-                    },
+                    json=payload,
                 )
 
+                sent = mock_client.__aenter__.return_value.patch.call_args
+
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(sent.kwargs["json"], payload)
+        self.assertEqual(sent.kwargs["params"], {"id": "eq.00000000-0000-0000-0000-0000000000a1"})
+        self.assertEqual(sent.kwargs["headers"]["apikey"], "test-anon-key")
+        self.assertEqual(sent.kwargs["headers"]["Authorization"], f"Bearer {token}")
         body = response.json()
         self.assertEqual(body["display_name"], "Updated Name")
         self.assertEqual(body["bio"], "Updated bio")
         self.assertEqual(body["height_cm"], 180.0)
+
+    def test_update_profile_rejects_empty_body(self) -> None:
+        token = self._mint_hs256_jwt()
+
+        with patch.dict(
+            os.environ,
+            {
+                "SUPABASE_URL": "https://test.supabase.co",
+                "SUPABASE_ANON_KEY": "test-anon-key",
+            },
+        ):
+            with patch("services.api.main.httpx.AsyncClient") as mock_client_class:
+                response = self.client.patch(
+                    "/api/v1/profile",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={},
+                )
+
+        mock_client_class.assert_not_called()
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.json(),
+            {"error": "validation_error", "detail": "No fields provided to update"},
+        )
 
     def test_update_profile_rejects_invalid_height(self) -> None:
         token = self._mint_hs256_jwt()

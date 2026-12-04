@@ -35,7 +35,6 @@ from services.api.schemas import (  # noqa: E402
     ProfileResponseSchema,
     UpdateProfileRequestSchema,
     parse_analyze_session_payload,
-    parse_update_profile_payload,
     serialize_analysis_result,
 )
 
@@ -269,7 +268,7 @@ async def update_profile(
             },
         )
 
-    update_fields = parse_update_profile_payload(request.model_dump())
+    update_fields = request.model_dump(mode="json", exclude_unset=True)
     if not update_fields:
         return JSONResponse(
             status_code=422,
