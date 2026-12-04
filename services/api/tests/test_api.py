@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
+import httpx
 import jwt
 
 sys.path.insert(
@@ -266,178 +267,231 @@ class TestMrPongApi(unittest.TestCase):
                     supabase_url="https://example.supabase.co",
                 )
 
-    def test_get_profile_returns_200_for_authenticated_user(self) -> None:
-        token = self._mint_hs256_jwt()
+    # ---- profile endpoints (httpx mocked; asserts what is sent upstream) ----
 
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = [
-            {
-                "id": "00000000-0000-0000-0000-0000000000a1",
-                "email": "tenant-a@mr-pong.local",
-                "display_name": "Player Tenant A",
-                "username": "tenant_a",
-                "bio": "Bio text",
-                "club": "ITTF Club Jakarta",
-                "height_cm": 175.0,
-                "dominant_hand": "right",
-                "grip_type": "shakehand",
-                "playing_style": "offensive",
-                "preferred_camera_preset": "side_diagonal",
-                "avatar_url": None,
-                "created_at": "2026-11-01T00:00:00Z",
-                "updated_at": "2026-11-01T00:00:00Z",
-            }
-        ]
+    _USER_ID = "00000000-0000-0000-0000-0000000000a1"
 
-        with patch.dict(
+    def _profile_row(self, **overrides: Any) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "id": self._USER_ID,
+            "email": "tenant-a@mr-pong.local",
+            "display_name": "Player Tenant A",
+            "username": "tenant_a",
+            "bio": "Bio text",
+            "club": "ITTF Club Jakarta",
+            "height_cm": 175.0,
+            "dominant_hand": "right",
+            "grip_type": "shakehand",
+            "playing_style": "offensive",
+            "preferred_camera_preset": "side_diagonal",
+            "avatar_url": None,
+            "created_at": "2026-11-01T00:00:00Z",
+            "updated_at": "2026-11-01T00:00:00Z",
+        }
+        row.update(overrides)
+        return row
+
+    def _upstream(
+        self,
+        method: str,
+        *,
+        status: int = 200,
+        json_body: Any = None,
+        text: str = "",
+        side_effect: Exception | None = None,
+    ) -> AsyncMock:
+        """Install a fake shared PostgREST client and return the mocked method."""
+        env = patch.dict(
             os.environ,
-            {
-                "SUPABASE_URL": "https://test.supabase.co",
-                "SUPABASE_ANON_KEY": "test-anon-key",
-            },
-        ):
-            with patch("services.api.main.httpx.AsyncClient") as mock_client_class:
-                mock_client = AsyncMock()
-                mock_client.__aenter__.return_value.get = AsyncMock(return_value=mock_response)
-                mock_client_class.return_value = mock_client
+            {"SUPABASE_URL": "https://test.supabase.co", "SUPABASE_ANON_KEY": "test-anon-key"},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        response = MagicMock()
+        response.status_code = status
+        response.text = text
+        response.json.return_value = json_body
+        mocked = AsyncMock(return_value=response, side_effect=side_effect)
+        client = MagicMock()
+        setattr(client, method, mocked)
+        app.state.http_client = client
+        self.addCleanup(lambda: app.state._state.pop("http_client", None))
+        return mocked
 
-                response = self.client.get(
-                    "/api/v1/profile",
-                    headers={"Authorization": f"Bearer {token}"},
-                )
+    def _auth(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._mint_hs256_jwt()}"}
 
-                sent = mock_client.__aenter__.return_value.get.call_args
+    def test_get_profile_sends_callers_jwt_and_id_filter(self) -> None:
+        token = self._mint_hs256_jwt()
+        get = self._upstream("get", json_body=[self._profile_row()])
+
+        response = self.client.get("/api/v1/profile", headers={"Authorization": f"Bearer {token}"})
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["id"], self._USER_ID)
+        sent = get.call_args
+        self.assertEqual(sent.args[0], "https://test.supabase.co/rest/v1/profiles")
         self.assertEqual(
             sent.kwargs["headers"],
             {"apikey": "test-anon-key", "Authorization": f"Bearer {token}"},
         )
-        self.assertEqual(
-            sent.kwargs["params"],
-            {"id": "eq.00000000-0000-0000-0000-0000000000a1", "select": "*"},
-        )
-        body = response.json()
-        self.assertEqual(body["id"], "00000000-0000-0000-0000-0000000000a1")
-        self.assertEqual(body["email"], "tenant-a@mr-pong.local")
-        self.assertEqual(body["display_name"], "Player Tenant A")
+        self.assertEqual(sent.kwargs["params"], {"id": f"eq.{self._USER_ID}", "select": "*"})
 
     def test_get_profile_returns_401_without_bearer_token(self) -> None:
         response = self.client.get("/api/v1/profile")
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["error"], "unauthorized")
 
-    def test_update_profile_returns_200_for_valid_patch(self) -> None:
+    def test_get_profile_returns_404_when_rls_hides_row(self) -> None:
+        self._upstream("get", json_body=[])
+        response = self.client.get("/api/v1/profile", headers=self._auth())
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"error": "not_found", "detail": "Profile not found"})
+
+    def test_get_profile_maps_upstream_errors_without_leaking_body(self) -> None:
+        for upstream_status, expected in ((401, 401), (403, 401), (500, 502), (503, 502)):
+            with self.subTest(upstream_status=upstream_status):
+                self._upstream("get", status=upstream_status, text="pg internal secret detail")
+                response = self.client.get("/api/v1/profile", headers=self._auth())
+                self.assertEqual(response.status_code, expected)
+                self.assertNotIn("secret", response.text)
+                self.assertEqual(set(response.json()), {"error", "detail"})
+
+    def test_get_profile_returns_502_on_request_error(self) -> None:
+        self._upstream("get", side_effect=httpx.ConnectError("boom"))
+        response = self.client.get("/api/v1/profile", headers=self._auth())
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["error"], "upstream_error")
+
+    def test_get_profile_returns_500_envelope_when_anon_key_missing(self) -> None:
+        with patch.dict(os.environ, {"SUPABASE_URL": "https://test.supabase.co"}):
+            os.environ.pop("SUPABASE_ANON_KEY", None)
+            response = self.client.get("/api/v1/profile", headers=self._auth())
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json()["error"], "server_configuration_error")
+
+    def test_update_profile_sends_only_provided_fields_with_callers_jwt(self) -> None:
         token = self._mint_hs256_jwt()
+        payload = {
+            "display_name": "Updated Name",
+            "bio": "Updated bio",
+            "club": "New Club",
+            "height_cm": 180.0,
+            "preferred_camera_preset": "end_line",
+        }
+        patch_call = self._upstream("patch", json_body=[self._profile_row(**payload)])
 
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = [
-            {
-                "id": "00000000-0000-0000-0000-0000000000a1",
-                "email": "tenant-a@mr-pong.local",
-                "display_name": "Updated Name",
-                "username": "tenant_a",
-                "bio": "Updated bio",
-                "club": "New Club",
-                "height_cm": 180.0,
-                "dominant_hand": "right",
-                "grip_type": "shakehand",
-                "playing_style": "offensive",
-                "preferred_camera_preset": "end_line",
-                "avatar_url": None,
-                "created_at": "2026-11-01T00:00:00Z",
-                "updated_at": "2026-12-02T00:00:00Z",
-            }
-        ]
-
-        with patch.dict(
-            os.environ,
-            {
-                "SUPABASE_URL": "https://test.supabase.co",
-                "SUPABASE_ANON_KEY": "test-anon-key",
-            },
-        ):
-            with patch("services.api.main.httpx.AsyncClient") as mock_client_class:
-                mock_client = AsyncMock()
-                mock_client.__aenter__.return_value.patch = AsyncMock(return_value=mock_response)
-                mock_client_class.return_value = mock_client
-
-                payload = {
-                    "display_name": "Updated Name",
-                    "bio": "Updated bio",
-                    "club": "New Club",
-                    "height_cm": 180.0,
-                    "preferred_camera_preset": "end_line",
-                }
-                response = self.client.patch(
-                    "/api/v1/profile",
-                    headers={"Authorization": f"Bearer {token}"},
-                    json=payload,
-                )
-
-                sent = mock_client.__aenter__.return_value.patch.call_args
+        response = self.client.patch(
+            "/api/v1/profile", headers={"Authorization": f"Bearer {token}"}, json=payload
+        )
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["display_name"], "Updated Name")
+        sent = patch_call.call_args
         self.assertEqual(sent.kwargs["json"], payload)
-        self.assertEqual(sent.kwargs["params"], {"id": "eq.00000000-0000-0000-0000-0000000000a1"})
+        self.assertEqual(sent.kwargs["params"], {"id": f"eq.{self._USER_ID}"})
         self.assertEqual(sent.kwargs["headers"]["apikey"], "test-anon-key")
         self.assertEqual(sent.kwargs["headers"]["Authorization"], f"Bearer {token}")
-        body = response.json()
-        self.assertEqual(body["display_name"], "Updated Name")
-        self.assertEqual(body["bio"], "Updated bio")
-        self.assertEqual(body["height_cm"], 180.0)
+        self.assertNotIn("updated_at", sent.kwargs["json"])
 
-    def test_update_profile_rejects_empty_body(self) -> None:
-        token = self._mint_hs256_jwt()
+    def test_update_profile_clears_nullable_fields_with_explicit_null(self) -> None:
+        patch_call = self._upstream(
+            "patch", json_body=[self._profile_row(avatar_url=None, height_cm=None, username=None)]
+        )
+        payload = {"avatar_url": None, "height_cm": None, "username": None}
 
-        with patch.dict(
-            os.environ,
-            {
-                "SUPABASE_URL": "https://test.supabase.co",
-                "SUPABASE_ANON_KEY": "test-anon-key",
-            },
+        response = self.client.patch("/api/v1/profile", headers=self._auth(), json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(patch_call.call_args.kwargs["json"], payload)
+
+    def test_update_profile_rejects_null_for_not_null_columns(self) -> None:
+        patch_call = self._upstream("patch", json_body=[self._profile_row()])
+        for field in (
+            "display_name",
+            "bio",
+            "club",
+            "dominant_hand",
+            "grip_type",
+            "playing_style",
+            "preferred_camera_preset",
         ):
-            with patch("services.api.main.httpx.AsyncClient") as mock_client_class:
+            with self.subTest(field=field):
                 response = self.client.patch(
-                    "/api/v1/profile",
-                    headers={"Authorization": f"Bearer {token}"},
-                    json={},
+                    "/api/v1/profile", headers=self._auth(), json={field: None}
                 )
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.json()["error"], "validation_error")
+                self.assertIn(field, response.json()["detail"])
+        patch_call.assert_not_called()
 
-        mock_client_class.assert_not_called()
-        self.assertEqual(response.status_code, 422)
-        self.assertEqual(
-            response.json(),
-            {"error": "validation_error", "detail": "No fields provided to update"},
-        )
+    def test_update_profile_rejects_empty_body_unknown_fields_and_bad_values(self) -> None:
+        patch_call = self._upstream("patch", json_body=[self._profile_row()])
+        cases: dict[str, dict[str, Any]] = {
+            "empty body": {},
+            "unknown field": {"display_name": "Ok", "is_admin": True},
+            "id is not writable": {"id": "someone-else"},
+            "invalid dominant_hand": {"dominant_hand": "ambi"},
+            "invalid grip_type": {"grip_type": "hammer"},
+            "invalid playing_style": {"playing_style": "chaos"},
+            "height too low": {"height_cm": 99.9},
+            "height too high": {"height_cm": 300.0},
+            "blank display_name": {"display_name": "   "},
+            "bio too long": {"bio": "a" * 501},
+            "club too long": {"club": "c" * 101},
+            "username too long": {"username": "u" * 51},
+        }
+        for name, body in cases.items():
+            with self.subTest(name):
+                response = self.client.patch("/api/v1/profile", headers=self._auth(), json=body)
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(set(response.json()), {"error", "detail"})
+                self.assertEqual(response.json()["error"], "validation_error")
+        patch_call.assert_not_called()
 
-    def test_update_profile_rejects_invalid_height(self) -> None:
-        token = self._mint_hs256_jwt()
+    def test_update_profile_accepts_boundary_lengths(self) -> None:
+        payload = {"bio": "a" * 500, "club": "c" * 100, "username": "u" * 50}
+        patch_call = self._upstream("patch", json_body=[self._profile_row(**payload)])
+        response = self.client.patch("/api/v1/profile", headers=self._auth(), json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(patch_call.call_args.kwargs["json"], payload)
 
-        response = self.client.patch(
-            "/api/v1/profile",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"height_cm": 300.0},
-        )
+    def test_update_profile_returns_404_when_rls_hides_row(self) -> None:
+        self._upstream("patch", json_body=[])
+        response = self.client.patch("/api/v1/profile", headers=self._auth(), json={"bio": "x"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"], "not_found")
 
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("height_cm", response.json()["detail"].lower())
+    def test_update_profile_maps_upstream_errors_without_leaking_body(self) -> None:
+        cases = ((401, 401), (403, 401), (409, 409), (400, 422), (422, 422), (500, 502))
+        for upstream_status, expected in cases:
+            with self.subTest(upstream_status=upstream_status):
+                self._upstream("patch", status=upstream_status, text="pg internal secret detail")
+                response = self.client.patch(
+                    "/api/v1/profile", headers=self._auth(), json={"bio": "x"}
+                )
+                self.assertEqual(response.status_code, expected)
+                self.assertNotIn("secret", response.text)
+                self.assertEqual(set(response.json()), {"error", "detail"})
 
-    def test_update_profile_rejects_empty_display_name(self) -> None:
-        token = self._mint_hs256_jwt()
+    def test_update_profile_returns_502_on_request_error(self) -> None:
+        self._upstream("patch", side_effect=httpx.ConnectError("boom"))
+        response = self.client.patch("/api/v1/profile", headers=self._auth(), json={"bio": "x"})
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["error"], "upstream_error")
 
-        response = self.client.patch(
-            "/api/v1/profile",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"display_name": "   "},
-        )
+    def test_lifespan_provides_one_shared_httpx_client(self) -> None:
+        with TestClient(app) as client:
+            shared = app.state.http_client
+            self.assertIsInstance(shared, httpx.AsyncClient)
+            client.get("/health")
+            self.assertIs(app.state.http_client, shared)
+        self.assertTrue(shared.is_closed)
 
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("display_name", response.json()["detail"].lower())
+    def test_update_profile_requires_bearer_token(self) -> None:
+        response = self.client.patch("/api/v1/profile", json={"bio": "x"})
+        self.assertEqual(response.status_code, 401)
 
 
 if __name__ == "__main__":
     unittest.main()
-
