@@ -320,7 +320,8 @@ async def update_profile(
                 )
             else:
                 print(
-                    f"[ERROR] Supabase profiles PATCH failed: {response.status_code} {response.text}"
+                    "[ERROR] Supabase profiles PATCH failed: "
+                    f"{response.status_code} {response.text}"
                 )
                 return JSONResponse(
                     status_code=502,
