@@ -58,16 +58,30 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python package and dev tooling
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
           version: latest
 
-      - name: Start local Supabase (applies migrations 0001-0003 and seed.sql)
+      - name: Start local Supabase (applies migrations and seed.sql)
         run: supabase start
 
       - name: Run RLS tenant isolation suite
         run: bun run test:rls
+
+      - name: Run profile Pydantic/SQL parity test
+        env:
+          MR_PONG_PARITY_REQUIRED: "1"
+        run: python -m unittest services.api.tests.test_profile_parity -v
 
       - name: Stop local Supabase
         if: always()

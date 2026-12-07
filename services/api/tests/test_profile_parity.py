@@ -60,6 +60,11 @@ def _local_db_running() -> bool:
     return result.returncode == 0 and result.stdout.strip() == "true"
 
 
+# CI sets MR_PONG_PARITY_REQUIRED=1 so a missing database fails the run instead of skipping it.
+_PARITY_REQUIRED = os.environ.get("MR_PONG_PARITY_REQUIRED") == "1"
+_DB_RUNNING = _local_db_running()
+
+
 def sql_accepts(fields: dict[str, Any]) -> bool:
     """Insert a profile carrying `fields` over column defaults; always roll back."""
     row_id = str(uuid.uuid4())
@@ -143,8 +148,18 @@ CASES: dict[str, dict[str, Any]] = {
 }
 
 
-@unittest.skipUnless(_local_db_running(), f"local Supabase container {DB_CONTAINER} not running")
+@unittest.skipUnless(
+    _DB_RUNNING or _PARITY_REQUIRED, f"local Supabase container {DB_CONTAINER} not running"
+)
 class TestProfileValidationParity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not _DB_RUNNING:
+            raise AssertionError(
+                f"MR_PONG_PARITY_REQUIRED=1 but local Supabase container {DB_CONTAINER} "
+                "is not running"
+            )
+
     def test_pydantic_and_sql_constraints_agree_on_identical_inputs(self) -> None:
         for name, fields in CASES.items():
             with self.subTest(name):
