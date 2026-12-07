@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import json
 import os
 import sys
 import time
@@ -24,7 +26,12 @@ sys.path.insert(
 )
 
 from services.api.auth import JwtAuthError, verify_supabase_jwt  # noqa: E402
-from services.api.main import app, handle_analyze_session, handle_health  # noqa: E402
+from services.api.main import (  # noqa: E402
+    MAX_REQUEST_BODY_BYTES,
+    app,
+    handle_analyze_session,
+    handle_health,
+)
 
 
 def _valid_rally_payload() -> dict[str, Any]:
@@ -535,6 +542,50 @@ class TestMrPongApi(unittest.TestCase):
     def test_update_profile_requires_bearer_token(self) -> None:
         response = self.client.patch("/api/v1/profile", json={"bio": "x"})
         self.assertEqual(response.status_code, 401)
+
+    # ---- request body-size limit ----
+
+    _PAYLOAD_TOO_LARGE = {
+        "error": "payload_too_large",
+        "detail": f"Request payload exceeds {MAX_REQUEST_BODY_BYTES} bytes",
+    }
+
+    def _json_auth(self) -> dict[str, str]:
+        return {**self._auth(), "Content-Type": "application/json"}
+
+    def test_body_size_limit_rejects_oversized_chunked_body(self) -> None:
+        def chunks() -> Iterator[bytes]:
+            yield b'{"session_id": "'
+            yield b"x" * (MAX_REQUEST_BODY_BYTES + 1)
+            yield b'"}'
+
+        response = self.client.post(
+            "/api/v1/sessions/analyze", content=chunks(), headers=self._json_auth()
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json(), self._PAYLOAD_TOO_LARGE)
+
+    def test_body_size_limit_rejects_declared_oversized_content_length(self) -> None:
+        response = self.client.post(
+            "/api/v1/sessions/analyze",
+            content=b"x" * (MAX_REQUEST_BODY_BYTES + 1),
+            headers=self._json_auth(),
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json(), self._PAYLOAD_TOO_LARGE)
+
+    def test_body_size_limit_accepts_chunked_body_under_limit(self) -> None:
+        body = json.dumps(_valid_rally_payload()).encode()
+
+        def chunks() -> Iterator[bytes]:
+            yield body[:50]
+            yield body[50:]
+
+        response = self.client.post(
+            "/api/v1/sessions/analyze", content=chunks(), headers=self._json_auth()
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["session_id"], "api-sess-101")
 
 
 if __name__ == "__main__":

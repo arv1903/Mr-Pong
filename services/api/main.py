@@ -14,6 +14,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 import httpx
 from pydantic import ValidationError
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 import uvicorn
 
 sys.path.insert(
@@ -66,23 +69,75 @@ app = FastAPI(
 )
 
 
-@app.middleware("http")
-async def enforce_max_request_body_size(request: Request, call_next: Any) -> Any:
-    """Reject oversized HTTP request bodies exceeding MAX_REQUEST_BODY_BYTES with 413."""
-    content_length = request.headers.get("content-length")
-    if content_length is not None:
-        try:
-            if int(content_length) > MAX_REQUEST_BODY_BYTES:
-                return JSONResponse(
-                    status_code=413,
-                    content={
-                        "error": "payload_too_large",
-                        "detail": f"Request payload exceeds {MAX_REQUEST_BODY_BYTES} bytes",
-                    },
-                )
-        except ValueError:
-            pass
-    return await call_next(request)
+def _payload_too_large_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=413,
+        content={
+            "error": "payload_too_large",
+            "detail": f"Request payload exceeds {MAX_REQUEST_BODY_BYTES} bytes",
+        },
+    )
+
+
+class PayloadTooLargeError(StarletteHTTPException):
+    """Raised mid-read when a streamed request body exceeds MAX_REQUEST_BODY_BYTES.
+
+    Subclasses Starlette's HTTPException because FastAPI's body reader re-raises those and
+    wraps every other exception into a generic 400.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=413, detail=f"Request payload exceeds {MAX_REQUEST_BODY_BYTES} bytes"
+        )
+
+
+class MaxRequestBodySizeMiddleware:
+    """Reject request bodies over max_bytes, by Content-Length or by bytes actually received.
+
+    Counting received bytes also covers chunked uploads, which carry no Content-Length.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_length = Headers(scope=scope).get("content-length")
+        if content_length is not None:
+            try:
+                declared = int(content_length)
+            except ValueError:
+                declared = None
+            if declared is not None and declared > self.max_bytes:
+                await _payload_too_large_response()(scope, receive, send)
+                return
+
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise PayloadTooLargeError()
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+app.add_middleware(MaxRequestBodySizeMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
+
+
+@app.exception_handler(PayloadTooLargeError)
+async def handle_payload_too_large(_request: Request, _exc: PayloadTooLargeError) -> JSONResponse:
+    """Return HTTP 413 with the standard envelope when a streamed body exceeds the limit."""
+    return _payload_too_large_response()
 
 
 @app.exception_handler(JwtAuthError)
