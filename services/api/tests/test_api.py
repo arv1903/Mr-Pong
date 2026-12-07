@@ -298,6 +298,7 @@ class TestMrPongApi(unittest.TestCase):
         status: int = 200,
         json_body: Any = None,
         text: str = "",
+        content: bytes | None = None,
         side_effect: Exception | None = None,
     ) -> AsyncMock:
         """Install a fake shared PostgREST client and return the mocked method."""
@@ -307,10 +308,12 @@ class TestMrPongApi(unittest.TestCase):
         )
         env.start()
         self.addCleanup(env.stop)
-        response = MagicMock()
-        response.status_code = status
-        response.text = text
-        response.json.return_value = json_body
+        if content is not None:
+            response = httpx.Response(status, content=content)
+        elif json_body is not None:
+            response = httpx.Response(status, json=json_body)
+        else:
+            response = httpx.Response(status, text=text)
         mocked = AsyncMock(return_value=response, side_effect=side_effect)
         client = MagicMock()
         setattr(client, method, mocked)
@@ -328,7 +331,7 @@ class TestMrPongApi(unittest.TestCase):
         response = self.client.get("/api/v1/profile", headers={"Authorization": f"Bearer {token}"})
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["id"], self._USER_ID)
+        self.assertEqual(response.json(), self._profile_row())
         sent = get.call_args
         self.assertEqual(sent.args[0], "https://test.supabase.co/rest/v1/profiles")
         self.assertEqual(
@@ -363,6 +366,34 @@ class TestMrPongApi(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json()["error"], "upstream_error")
 
+    def test_profile_response_strips_columns_outside_schema(self) -> None:
+        self._upstream(
+            "get", json_body=[self._profile_row(internal_note="secret-note", is_admin=True)]
+        )
+        response = self.client.get("/api/v1/profile", headers=self._auth())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), self._profile_row())
+        self.assertNotIn("secret-note", response.text)
+
+    def _malformed_upstream_cases(self) -> dict[str, dict[str, Any]]:
+        return {
+            "non-JSON body": {"content": b"<html>bad gateway</html>"},
+            "object instead of row list": {"json_body": {"id": self._USER_ID}},
+            "row fails schema": {"json_body": [self._profile_row(dominant_hand="ambi")]},
+            "row missing required columns": {"json_body": [{"id": self._USER_ID}]},
+        }
+
+    def test_get_profile_returns_502_for_malformed_upstream_body(self) -> None:
+        for name, upstream in self._malformed_upstream_cases().items():
+            with self.subTest(name):
+                self._upstream("get", **upstream)
+                response = self.client.get("/api/v1/profile", headers=self._auth())
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(set(response.json()), {"error", "detail"})
+                self.assertEqual(response.json()["error"], "upstream_error")
+                self.assertNotIn("ambi", response.text)
+                self.assertNotIn("html", response.text)
+
     def test_get_profile_returns_500_envelope_when_anon_key_missing(self) -> None:
         with patch.dict(os.environ, {"SUPABASE_URL": "https://test.supabase.co"}):
             os.environ.pop("SUPABASE_ANON_KEY", None)
@@ -386,7 +417,7 @@ class TestMrPongApi(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["display_name"], "Updated Name")
+        self.assertEqual(response.json(), self._profile_row(**payload))
         sent = patch_call.call_args
         self.assertEqual(sent.kwargs["json"], payload)
         self.assertEqual(sent.kwargs["params"], {"id": f"eq.{self._USER_ID}"})
@@ -463,7 +494,7 @@ class TestMrPongApi(unittest.TestCase):
         self.assertEqual(response.json()["error"], "not_found")
 
     def test_update_profile_maps_upstream_errors_without_leaking_body(self) -> None:
-        cases = ((401, 401), (403, 401), (409, 409), (400, 422), (422, 422), (500, 502))
+        cases = ((401, 401), (403, 401), (409, 409), (400, 422), (422, 422), (500, 502), (204, 502))
         for upstream_status, expected in cases:
             with self.subTest(upstream_status=upstream_status):
                 self._upstream("patch", status=upstream_status, text="pg internal secret detail")
@@ -479,6 +510,19 @@ class TestMrPongApi(unittest.TestCase):
         response = self.client.patch("/api/v1/profile", headers=self._auth(), json={"bio": "x"})
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json()["error"], "upstream_error")
+
+    def test_update_profile_returns_502_for_malformed_upstream_body(self) -> None:
+        for name, upstream in self._malformed_upstream_cases().items():
+            with self.subTest(name):
+                self._upstream("patch", **upstream)
+                response = self.client.patch(
+                    "/api/v1/profile", headers=self._auth(), json={"bio": "x"}
+                )
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(set(response.json()), {"error", "detail"})
+                self.assertEqual(response.json()["error"], "upstream_error")
+                self.assertNotIn("ambi", response.text)
+                self.assertNotIn("html", response.text)
 
     def test_lifespan_provides_one_shared_httpx_client(self) -> None:
         with TestClient(app) as client:

@@ -186,12 +186,54 @@ def post_analyze_session(
     return serialize_analysis_result(result)
 
 
+def _profile_from_upstream_rows(
+    response: httpx.Response, *, operation: str, failure_detail: str
+) -> JSONResponse:
+    """Map a 200 PostgREST profiles response onto the enforced ProfileResponseSchema."""
+    upstream_error = JSONResponse(
+        status_code=502,
+        content={"error": "upstream_error", "detail": failure_detail},
+    )
+    try:
+        rows = response.json()
+    except ValueError:
+        logger.error(
+            "Supabase profiles %s returned a non-JSON body (content-type %s)",
+            operation,
+            response.headers.get("content-type"),
+        )
+        return upstream_error
+    if not isinstance(rows, list):
+        logger.error(
+            "Supabase profiles %s returned %s instead of a row list",
+            operation,
+            type(rows).__name__,
+        )
+        return upstream_error
+    if not rows:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "not_found", "detail": "Profile not found"},
+        )
+    try:
+        profile = ProfileResponseSchema.model_validate(rows[0])
+    except ValidationError as exc:
+        logger.error(
+            "Supabase profiles %s row does not match ProfileResponseSchema: %s",
+            operation,
+            exc.errors(include_url=False, include_input=False),
+        )
+        return upstream_error
+    return JSONResponse(status_code=200, content=profile.model_dump(mode="json"))
+
+
 @app.get(
     "/api/v1/profile",
     response_model=ProfileResponseSchema,
     responses={
         401: {"model": ErrorResponseSchema},
         404: {"model": ErrorResponseSchema},
+        500: {"model": ErrorResponseSchema},
         502: {"model": ErrorResponseSchema},
     },
 )
@@ -223,13 +265,9 @@ async def get_profile(
         )
 
         if response.status_code == 200:
-            profiles = response.json()
-            if not profiles or len(profiles) == 0:
-                return JSONResponse(
-                    status_code=404,
-                    content={"error": "not_found", "detail": "Profile not found"},
-                )
-            return JSONResponse(status_code=200, content=profiles[0])
+            return _profile_from_upstream_rows(
+                response, operation="GET", failure_detail="Failed to fetch profile from database"
+            )
         elif response.status_code in (401, 403):
             return JSONResponse(
                 status_code=401,
@@ -261,6 +299,7 @@ async def get_profile(
         404: {"model": ErrorResponseSchema},
         409: {"model": ErrorResponseSchema},
         422: {"model": ErrorResponseSchema},
+        500: {"model": ErrorResponseSchema},
         502: {"model": ErrorResponseSchema},
     },
 )
@@ -305,13 +344,9 @@ async def update_profile(
         )
 
         if response.status_code == 200:
-            profiles = response.json()
-            if not profiles or len(profiles) == 0:
-                return JSONResponse(
-                    status_code=404,
-                    content={"error": "not_found", "detail": "Profile not found"},
-                )
-            return JSONResponse(status_code=200, content=profiles[0])
+            return _profile_from_upstream_rows(
+                response, operation="PATCH", failure_detail="Failed to update profile in database"
+            )
         elif response.status_code in (401, 403):
             return JSONResponse(
                 status_code=401,
