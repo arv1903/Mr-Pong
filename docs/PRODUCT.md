@@ -57,6 +57,7 @@ It is built for competitive club players, amateur learners, and table tennis coa
   - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
   - `EXPO_PUBLIC_API_BASE_URL`
   - `SUPABASE_URL`
+  - `SUPABASE_ANON_KEY` (server-side; `services/api` sends it with the caller's JWT so RLS applies)
   - `SUPABASE_SERVICE_ROLE_KEY`
   - `MR_PONG_TRACKNET_WEIGHTS_PATH`
 - **Test Accounts / Fixtures:**

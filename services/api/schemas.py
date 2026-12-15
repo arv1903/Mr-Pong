@@ -14,7 +14,10 @@ from mr_pong_ml.schemas import (
     CoachingCategory,
     CoachingSeverity,
     DepthZone,
+    DominantHand,
+    GripType,
     LateralZone,
+    PlayingStyle,
     Point2D,
     PoseKeypointsFrame,
     SessionAnalysisResult,
@@ -228,6 +231,100 @@ class ErrorResponseSchema(BaseModel):
 
     error: str
     detail: str
+
+
+PROFILE_BIO_MAX_LENGTH = 500
+PROFILE_CLUB_MAX_LENGTH = 100
+PROFILE_USERNAME_MAX_LENGTH = 50
+
+
+class ProfileResponseSchema(BaseModel):
+    """Player profile data for GET /api/v1/profile."""
+
+    id: str
+    email: str
+    display_name: str
+    username: str | None
+    bio: str
+    club: str
+    height_cm: float | None
+    dominant_hand: DominantHand
+    grip_type: GripType
+    playing_style: PlayingStyle
+    preferred_camera_preset: CameraPreset
+    avatar_url: str | None
+    created_at: str
+    updated_at: str
+
+
+class UpdateProfileRequestSchema(BaseModel):
+    """Request payload for PATCH /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = None
+    username: str | None = None
+    bio: str | None = None
+    club: str | None = None
+    height_cm: float | None = None
+    dominant_hand: DominantHand | None = None
+    grip_type: GripType | None = None
+    playing_style: PlayingStyle | None = None
+    preferred_camera_preset: CameraPreset | None = None
+    avatar_url: str | None = None
+
+    @field_validator(
+        "display_name",
+        "bio",
+        "club",
+        "dominant_hand",
+        "grip_type",
+        "playing_style",
+        "preferred_camera_preset",
+        mode="before",
+    )
+    @classmethod
+    def _reject_null_for_required_columns(cls, value: Any, info: Any) -> Any:
+        if value is None:
+            raise ValueError(f"{info.field_name} cannot be null")
+        return value
+
+    @field_validator("display_name")
+    @classmethod
+    def _require_non_empty_display_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("display_name cannot be empty or whitespace only")
+        return stripped
+
+    @field_validator("bio")
+    @classmethod
+    def _limit_bio(cls, value: str) -> str:
+        if len(value) > PROFILE_BIO_MAX_LENGTH:
+            raise ValueError(f"bio must be {PROFILE_BIO_MAX_LENGTH} characters or less")
+        return value
+
+    @field_validator("club")
+    @classmethod
+    def _limit_club(cls, value: str) -> str:
+        if len(value) > PROFILE_CLUB_MAX_LENGTH:
+            raise ValueError(f"club must be {PROFILE_CLUB_MAX_LENGTH} characters or less")
+        return value
+
+    @field_validator("height_cm")
+    @classmethod
+    def _validate_height_cm(cls, value: float | None) -> float | None:
+        if value is not None:
+            if not isinstance(value, (int, float)) or not (100.0 <= value <= 250.0):
+                raise ValueError("height_cm must be in [100.0, 250.0] if provided")
+        return value
+
+    @field_validator("username")
+    @classmethod
+    def _validate_username(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > PROFILE_USERNAME_MAX_LENGTH:
+            raise ValueError(f"username must be {PROFILE_USERNAME_MAX_LENGTH} characters or less")
+        return value
 
 
 def parse_analyze_session_payload(

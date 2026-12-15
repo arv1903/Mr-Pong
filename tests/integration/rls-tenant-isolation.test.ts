@@ -290,6 +290,40 @@ describe.skipIf(!RLS_ENABLED)("SCRUM-58: Supabase RLS tenant isolation", () => {
     });
   });
 
+  test("profiles owner select/update policies scope GET/PATCH /api/v1/profile to the caller", async () => {
+    await inRolledBackTx(async (tx) => {
+      const bBefore = await tx`select * from profiles where id = ${TENANT_B}`;
+      expect(bBefore).toHaveLength(1);
+      const [aBefore] = await tx`select updated_at from profiles where id = ${TENANT_A}`;
+
+      await actAs(tx, TENANT_A, "authenticated");
+
+      // profiles_owner_select_policy: own row visible, tenant B's row is not.
+      expect(await tx`select id, display_name from profiles where id = ${TENANT_A}`).toEqual([
+        { id: TENANT_A, display_name: "Player Tenant A" },
+      ]);
+      expect(await tx`select id from profiles where id = ${TENANT_B}`).toHaveLength(0);
+
+      // profiles_owner_update_policy USING: tenant B's row matches nothing.
+      expect(
+        await tx`update profiles set display_name = 'Hijacked', club = 'hijack' where id = ${TENANT_B} returning id`,
+      ).toHaveLength(0);
+
+      // profiles_owner_update_policy WITH CHECK: own row cannot be re-keyed to another identity.
+      await expectSqlState(tx, (sp) => sp`update profiles set id = 'rls-forged-profile' where id = ${TENANT_A}`, "42501");
+
+      // Owner update succeeds, and the 0004 BEFORE UPDATE trigger stamps updated_at.
+      const updated =
+        await tx`update profiles set display_name = 'RLS Renamed', club = 'RLS Club' where id = ${TENANT_A} returning display_name, club, updated_at`;
+      const [now] = await tx`select current_timestamp::text as updated_at`;
+      expect(updated).toEqual([{ display_name: "RLS Renamed", club: "RLS Club", updated_at: now?.updated_at }]);
+      expect(updated[0]?.updated_at === aBefore?.updated_at).toBe(false);
+
+      await asOwner(tx);
+      expect(await tx`select * from profiles where id = ${TENANT_B}`).toEqual(bBefore);
+    });
+  });
+
   test("sessions + child tables: tenant A cannot touch tenant B telemetry", async () => {
     await inRolledBackTx(async (tx) => {
       await insertChildFixtures(tx, "a", SESSION_A);
