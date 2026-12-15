@@ -25,6 +25,7 @@ from mr_pong_ml.schemas import (
     TableCalibrationCorners,
     TableSide,
 )
+from services.api.guidelines import GuidelineCategory, GuidelineMediaKind
 
 
 def _validate_finite_float(value: Any, field_name: str) -> float:
@@ -325,6 +326,33 @@ class UpdateProfileRequestSchema(BaseModel):
         if value is not None and len(value) > PROFILE_USERNAME_MAX_LENGTH:
             raise ValueError(f"username must be {PROFILE_USERNAME_MAX_LENGTH} characters or less")
         return value
+
+
+class GuidelineSummarySchema(BaseModel):
+    """Guideline list item without steps or media."""
+
+    slug: str
+    title: str
+    category: GuidelineCategory
+    summary: str
+    related_rule_ids: list[str]
+
+
+class GuidelineListResponseSchema(BaseModel):
+    items: list[GuidelineSummarySchema]
+
+
+class GuidelineMediaSchema(BaseModel):
+    """Guideline media with a resolved public Storage URL."""
+
+    kind: GuidelineMediaKind
+    url: str
+    alt_text: str
+
+
+class GuidelineDetailSchema(GuidelineSummarySchema):
+    steps: list[str]
+    media: list[GuidelineMediaSchema]
 
 
 def parse_analyze_session_payload(

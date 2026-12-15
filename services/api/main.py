@@ -33,10 +33,20 @@ from services.api.auth import (  # noqa: E402
     verify_authorization_header,
     verify_supabase_jwt,
 )
+from services.api.guidelines import (  # noqa: E402
+    GuidelineCategory,
+    StorageConfigError,
+    build_public_media_url,
+    get_guideline,
+    list_guidelines,
+    resolve_storage_base_url,
+)
 from services.api.schemas import (  # noqa: E402
     AnalyzeSessionRequestSchema,
     AnalyzeSessionResponseSchema,
     ErrorResponseSchema,
+    GuidelineDetailSchema,
+    GuidelineListResponseSchema,
     HealthResponseSchema,
     ProfileResponseSchema,
     UpdateProfileRequestSchema,
@@ -149,6 +159,15 @@ async def handle_jwt_auth_error(_request: Request, exc: JwtAuthError) -> JSONRes
     )
 
 
+@app.exception_handler(StorageConfigError)
+async def handle_storage_config_error(_request: Request, exc: StorageConfigError) -> JSONResponse:
+    """Return HTTP 503 when Supabase Storage is not configured for media URLs."""
+    return JSONResponse(
+        status_code=503,
+        content={"error": "storage_unconfigured", "detail": exc.detail},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def handle_request_validation_error(
     _request: Request, exc: RequestValidationError
@@ -209,6 +228,16 @@ def handle_analyze_session(
         return 200, serialize_analysis_result(result)
     except (KeyError, TypeError, ValueError, ValidationError) as exc:
         return 422, {"error": "validation_error", "detail": str(exc)}
+
+
+def _guideline_summary(entry: Any) -> dict[str, Any]:
+    return {
+        "slug": entry.slug,
+        "title": entry.title,
+        "category": entry.category,
+        "summary": entry.summary,
+        "related_rule_ids": list(entry.related_rule_ids),
+    }
 
 
 @app.get("/health", response_model=HealthResponseSchema)
@@ -436,6 +465,44 @@ async def update_profile(
             status_code=502,
             content={"error": "upstream_error", "detail": "Database connection failed"},
         )
+
+
+@app.get(
+    "/api/v1/guidelines",
+    response_model=GuidelineListResponseSchema,
+    responses={422: {"model": ErrorResponseSchema}},
+)
+def get_guidelines(category: GuidelineCategory | None = None) -> dict[str, Any]:
+    """List public guidelines, optionally filtered by category."""
+    return {"items": [_guideline_summary(g) for g in list_guidelines(category)]}
+
+
+@app.get(
+    "/api/v1/guidelines/{slug}",
+    response_model=GuidelineDetailSchema,
+    responses={404: {"model": ErrorResponseSchema}, 503: {"model": ErrorResponseSchema}},
+)
+def get_guideline_detail(slug: str) -> Any:
+    """Return one guideline with steps and public media URLs."""
+    entry = get_guideline(slug)
+    if entry is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "not_found", "detail": f"Guideline '{slug}' not found"},
+        )
+    base_url = resolve_storage_base_url() if entry.media else ""
+    return {
+        **_guideline_summary(entry),
+        "steps": list(entry.steps),
+        "media": [
+            {
+                "kind": m.kind,
+                "url": build_public_media_url(base_url, m.path),
+                "alt_text": m.alt_text,
+            }
+            for m in entry.media
+        ],
+    }
 
 
 def main() -> None:
