@@ -52,6 +52,19 @@ export interface BallObservation {
   readonly confidence: number;
 }
 
+export interface PoseKeypointsFrame {
+  readonly frame_index: number;
+  readonly timestamp_ms: number;
+  readonly shoulder: Point2D;
+  readonly elbow: Point2D;
+  readonly wrist: Point2D;
+  readonly hip: Point2D;
+  readonly knee: Point2D;
+  readonly ankle: Point2D;
+  readonly opposite_shoulder: Point2D;
+  readonly opposite_hip: Point2D;
+}
+
 export interface BounceEvent {
   readonly id: string;
   readonly frame_index: number;
