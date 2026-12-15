@@ -213,6 +213,10 @@ describe.skipIf(!RLS_ENABLED)("SCRUM-58: Supabase RLS tenant isolation", () => {
       const buckets: [string, string[]][] = [
         ["rally-videos", [`${a.id}/rls-test.mp4`, `${a.id}/forged.mp4`]],
         ["avatars", [`${a.id}/avatar.png`, `${a.id}/forged.png`]],
+        [
+          "guidelines-media",
+          [`rls-test/probe-${RUN_ID}.png`, `rls-test/forged-a-${RUN_ID}.png`, `rls-test/forged-anon-${RUN_ID}.png`],
+        ],
       ];
       for (const [bucket, prefixes] of buckets) {
         try {
@@ -510,6 +514,49 @@ describe.skipIf(!RLS_ENABLED)("SCRUM-58: Supabase RLS tenant isolation", () => {
     expect(await crossDelete.text()).toContain("Access denied");
 
     const publicRead = await fetch(`${API}/storage/v1/object/public/avatars/${a.id}/avatar.png`);
+    expect(publicRead.status).toBe(200);
+    expect(await bytesOf(publicRead)).toEqual(original);
+  });
+
+  test("SCRUM-57: Storage guidelines-media (public): service-role write only, public read", async () => {
+    const a = requireUser(userA);
+    const probePath = `rls-test/probe-${RUN_ID}.png`;
+    const original = [137, 80, 78, 71, 13, 10, 26, 10];
+    const probeUrl = `${API}/storage/v1/object/guidelines-media/${probePath}`;
+
+    const serviceUpload = await fetch(probeUrl, {
+      method: "POST",
+      headers: { ...serviceHeaders(), "Content-Type": "image/png" },
+      body: new Uint8Array(original),
+    });
+    await serviceUpload.text();
+    expect(serviceUpload.status).toBe(200);
+
+    const tenantUpload = await fetch(`${API}/storage/v1/object/guidelines-media/rls-test/forged-a-${RUN_ID}.png`, {
+      method: "POST",
+      headers: { ...userHeaders(a), "Content-Type": "image/png" },
+      body: new Uint8Array([1, 2, 3]),
+    });
+    await tenantUpload.text();
+    expect(tenantUpload.ok).toBe(false);
+
+    const anonUpload = await fetch(`${API}/storage/v1/object/guidelines-media/rls-test/forged-anon-${RUN_ID}.png`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}`, "Content-Type": "image/png" },
+      body: new Uint8Array([1, 2, 3]),
+    });
+    await anonUpload.text();
+    expect(anonUpload.ok).toBe(false);
+
+    const overwrite = await fetch(probeUrl, {
+      method: "PUT",
+      headers: { ...userHeaders(a), "Content-Type": "image/png", "x-upsert": "true" },
+      body: new Uint8Array([1, 2, 3]),
+    });
+    await overwrite.text();
+    expect(overwrite.ok).toBe(false);
+
+    const publicRead = await fetch(`${API}/storage/v1/object/public/guidelines-media/${probePath}`);
     expect(publicRead.status).toBe(200);
     expect(await bytesOf(publicRead)).toEqual(original);
   });
