@@ -383,8 +383,10 @@ class TestHomeSummaryWiredIntoMainApp(unittest.TestCase):
     def test_route_registered_on_real_app(self) -> None:
         from services.api.main import app as main_app
 
-        paths = {route.path for route in main_app.routes}  # type: ignore[attr-defined]
-        self.assertIn("/api/v1/home/summary", paths)
+        # Use the OpenAPI schema rather than walking app.routes: route objects vary by FastAPI
+        # version (some expose an _IncludedRouter with no .path), but the schema always flattens
+        # every registered path.
+        self.assertIn("/api/v1/home/summary", main_app.openapi()["paths"])
 
     def test_real_app_returns_401_not_404_without_token(self) -> None:
         from services.api.main import app as main_app
