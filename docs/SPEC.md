@@ -38,6 +38,7 @@
 | `services/api` — `POST /api/v1/sessions/analyze` | Authenticated | Player, Coach | Run TrackNet bounce projection, pose stroke classification, and deterministic coaching |
 | `services/api` — `GET /api/v1/profile` | Authenticated | Player, Coach | Retrieve the caller's profile settings; RLS-scoped via the caller's JWT (anon key + `Authorization: Bearer`) |
 | `services/api` — `PATCH /api/v1/profile` | Authenticated | Player, Coach | Update the caller's profile settings; RLS-scoped via the caller's JWT (anon key + `Authorization: Bearer`) |
+| `services/api` — `GET /api/v1/home/summary` | Authenticated | Player, Coach | Return the caller's training streak and session totals (UTC-date streak calculation); RLS-scoped via the caller's JWT (anon key + `Authorization: Bearer`) |
 
 ## Required Test Accounts & Seeding
 

@@ -130,6 +130,24 @@ class TestSummarizeSessions(unittest.TestCase):
         self.assertFalse(summary.streak_is_active)
         self.assertIsNone(summary.last_activity_date)
 
+    def test_future_dated_rows_excluded_from_every_derived_metric(self) -> None:
+        # today=2026-11-10 with future Nov 12-14 entries: current/longest/active_days and
+        # last_activity_date must all ignore the future dates, counting them only in totals.
+        rows = [
+            {"created_at": "2026-11-09T10:00:00Z", "status": "completed"},
+            {"created_at": "2026-11-10T10:00:00Z", "status": "completed"},
+            {"created_at": "2026-11-12T10:00:00Z", "status": "completed"},
+            {"created_at": "2026-11-13T10:00:00Z", "status": "completed"},
+            {"created_at": "2026-11-14T10:00:00Z", "status": "completed"},
+        ]
+        summary = summarize_sessions(rows, today=date(2026, 11, 10))
+        self.assertEqual(summary.total_sessions, 5)
+        self.assertEqual(summary.completed_sessions, 5)
+        self.assertEqual(summary.current_streak_days, 2)
+        self.assertEqual(summary.longest_streak_days, 2)
+        self.assertEqual(summary.active_days, 2)
+        self.assertEqual(summary.last_activity_date, date(2026, 11, 10))
+
 
 def _app() -> FastAPI:
     application = FastAPI()
@@ -234,7 +252,12 @@ class TestHomeSummaryEndpoint(unittest.TestCase):
         self.assertEqual(sent.args[0], "https://test.supabase.co/rest/v1/sessions")
         self.assertEqual(
             sent.kwargs["headers"],
-            {"apikey": "test-anon-key", "Authorization": f"Bearer {token}"},
+            {
+                "apikey": "test-anon-key",
+                "Authorization": f"Bearer {token}",
+                "Range-Unit": "items",
+                "Range": "0-999",
+            },
         )
         self.assertEqual(
             sent.kwargs["params"], {"select": "created_at,status", "order": "created_at.asc"}
@@ -288,6 +311,87 @@ class TestHomeSummaryEndpoint(unittest.TestCase):
                 self.assertEqual(response.status_code, 502)
                 self.assertEqual(response.json()["error"], "upstream_error")
                 self.assertNotIn("html", response.text)
+
+    def _upstream_pages(self, responses: list[httpx.Response]) -> AsyncMock:
+        """Mock the httpx client to return each prepared response on successive GET calls."""
+        env = patch.dict(
+            os.environ,
+            {"SUPABASE_URL": "https://test.supabase.co", "SUPABASE_ANON_KEY": "test-anon-key"},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        mocked = AsyncMock(side_effect=responses)
+        client = MagicMock()
+        client.get = mocked
+        self.app.state.http_client = client
+        self.addCleanup(lambda: self.app.state._state.pop("http_client", None))
+        return mocked
+
+    def test_paginates_past_max_rows_without_truncation(self) -> None:
+        # 1,005 sessions across 5 consecutive UTC days ending 2026-12-17: page 1 is a full 1,000
+        # rows (HTTP 206, truncated by PostgREST max_rows), page 2 holds the final 5. The streak
+        # must reflect all 1,005 rows, not the first page only.
+        page_one_rows = [
+            {"created_at": "2025-01-01T10:00:00Z", "status": "completed"} for _ in range(1000)
+        ]
+        tail_days = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]
+        page_two_rows = [
+            {"created_at": f"{d}T10:00:00Z", "status": "completed"} for d in tail_days
+        ]
+        get = self._upstream_pages(
+            [
+                httpx.Response(206, json=page_one_rows),
+                httpx.Response(200, json=page_two_rows),
+            ]
+        )
+        with patch("services.api.home_router.datetime") as fake_dt:
+            fake_dt.now.return_value.date.return_value = date(2026, 12, 17)
+            response = self.client.get("/api/v1/home/summary", headers=self._auth())
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["sessions"]["total"], 1005)
+        self.assertEqual(body["sessions"]["completed"], 1005)
+        self.assertEqual(body["streak"]["current_days"], 5)
+        self.assertTrue(body["streak"]["is_active"])
+        self.assertEqual(body["last_activity_date"], "2026-12-17")
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_args_list[0].kwargs["headers"]["Range"], "0-999")
+        self.assertEqual(get.call_args_list[1].kwargs["headers"]["Range"], "1000-1999")
+
+    def test_single_full_page_stops_when_server_returns_200(self) -> None:
+        # Exactly 1,000 rows returned as HTTP 200 (not 206) means PostgREST served the whole set;
+        # pagination must stop after one request rather than probing a needless second page.
+        rows = [{"created_at": "2026-11-10T10:00:00Z", "status": "completed"} for _ in range(1000)]
+        get = self._upstream_pages([httpx.Response(200, json=rows)])
+        with patch("services.api.home_router.datetime") as fake_dt:
+            fake_dt.now.return_value.date.return_value = date(2026, 11, 10)
+            response = self.client.get("/api/v1/home/summary", headers=self._auth())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["sessions"]["total"], 1000)
+        self.assertEqual(get.call_count, 1)
+
+
+class TestHomeSummaryWiredIntoMainApp(unittest.TestCase):
+    """Guard against the SCRUM-59 blocking regression: the route must exist on the real app.
+
+    The other endpoint tests mount home_router on a throwaway FastAPI(), so they pass even when
+    main.py forgets to include the router. This imports services.api.main.app directly and checks
+    the route is registered and reachable (401 without a token, not 404).
+    """
+
+    def test_route_registered_on_real_app(self) -> None:
+        from services.api.main import app as main_app
+
+        paths = {route.path for route in main_app.routes}  # type: ignore[attr-defined]
+        self.assertIn("/api/v1/home/summary", paths)
+
+    def test_real_app_returns_401_not_404_without_token(self) -> None:
+        from services.api.main import app as main_app
+
+        client = TestClient(main_app)
+        response = client.get("/api/v1/home/summary")
+        self.assertEqual(response.status_code, 401)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,13 @@ logger = logging.getLogger("mr_pong.api")
 
 router = APIRouter()
 
+# PostgREST caps a single response at `max_rows` (supabase/config.toml sets 1000). To avoid
+# silently truncating users with more than one page of sessions, rows are fetched in Range-paged
+# requests of this size until a short page signals the end. The page size matches the server cap
+# so a full page costs the fewest round trips; a safety cap bounds worst-case pagination.
+SESSIONS_PAGE_SIZE = 1000
+MAX_SESSION_PAGES = 1000
+
 
 def _server_configuration_error() -> JSONResponse:
     return JSONResponse(
@@ -38,36 +45,38 @@ def _server_configuration_error() -> JSONResponse:
     )
 
 
-def _summary_from_upstream_rows(response: httpx.Response) -> JSONResponse:
-    """Map a 200 PostgREST sessions response onto the HomeSummaryResponseSchema.
+def _summary_from_rows(rows: list[dict]) -> JSONResponse:
+    """Map collected PostgREST session rows onto the HomeSummaryResponseSchema.
 
     An empty row list is a valid result (a user with zero sessions), yielding a zeroed
-    summary rather than a 404. A non-JSON or non-list body is treated as an upstream fault.
+    summary rather than a 404.
     """
-    upstream_error = JSONResponse(
-        status_code=502,
-        content={"error": "upstream_error", "detail": "Failed to fetch sessions from database"},
-    )
+    today = datetime.now(UTC).date()
+    summary = summarize_sessions(rows, today=today)
+    body: HomeSummaryResponseSchema = summary_to_response(summary)
+    return JSONResponse(status_code=200, content=body.model_dump(mode="json"))
+
+
+def _decode_rows(response: httpx.Response) -> list[dict] | None:
+    """Return the dict rows from a PostgREST page, or None if the body is not a JSON list.
+
+    Non-dict items inside the list are dropped so a malformed element cannot crash aggregation;
+    a non-JSON or non-list body is treated as an upstream fault by returning None.
+    """
     try:
-        rows = response.json()
+        payload = response.json()
     except ValueError:
         logger.error(
             "Supabase sessions GET returned a non-JSON body (content-type %s)",
             response.headers.get("content-type"),
         )
-        return upstream_error
-    if not isinstance(rows, list):
+        return None
+    if not isinstance(payload, list):
         logger.error(
-            "Supabase sessions GET returned %s instead of a row list", type(rows).__name__
+            "Supabase sessions GET returned %s instead of a row list", type(payload).__name__
         )
-        return upstream_error
-
-    today = datetime.now(UTC).date()
-    summary = summarize_sessions(
-        (row for row in rows if isinstance(row, dict)), today=today
-    )
-    body: HomeSummaryResponseSchema = summary_to_response(summary)
-    return JSONResponse(status_code=200, content=body.model_dump(mode="json"))
+        return None
+    return [row for row in payload if isinstance(row, dict)]
 
 
 @router.get(
@@ -90,31 +99,63 @@ async def get_home_summary(
     if not supabase_url or not anon_key:
         return _server_configuration_error()
 
-    try:
-        response: httpx.Response = await raw.app.state.http_client.get(
-            f"{supabase_url.rstrip('/')}/rest/v1/sessions",
-            headers={
-                "apikey": anon_key,
-                "Authorization": f"Bearer {user.raw_token}",
-            },
-            params={"select": "created_at,status", "order": "created_at.asc"},
-        )
-    except httpx.RequestError as exc:
-        logger.error("Supabase request error: %s", exc)
-        return JSONResponse(
-            status_code=502,
-            content={"error": "upstream_error", "detail": "Database connection failed"},
-        )
-
-    if response.status_code == 200:
-        return _summary_from_upstream_rows(response)
-    if response.status_code in (401, 403):
-        return JSONResponse(
-            status_code=401,
-            content={"error": "unauthorized", "detail": "Authentication failed"},
-        )
-    logger.error("Supabase sessions GET failed: %s %s", response.status_code, response.text)
-    return JSONResponse(
+    sessions_url = f"{supabase_url.rstrip('/')}/rest/v1/sessions"
+    base_headers = {
+        "apikey": anon_key,
+        "Authorization": f"Bearer {user.raw_token}",
+    }
+    upstream_error = JSONResponse(
         status_code=502,
         content={"error": "upstream_error", "detail": "Failed to fetch sessions from database"},
     )
+
+    collected: list[dict] = []
+    # Walk PostgREST pages via the Range header until a short page ends the result set, so users
+    # with more than `max_rows` sessions are not silently truncated (QA: SCRUM-59).
+    for page in range(MAX_SESSION_PAGES):
+        start = page * SESSIONS_PAGE_SIZE
+        end = start + SESSIONS_PAGE_SIZE - 1
+        try:
+            response: httpx.Response = await raw.app.state.http_client.get(
+                sessions_url,
+                headers={
+                    **base_headers,
+                    "Range-Unit": "items",
+                    "Range": f"{start}-{end}",
+                },
+                params={"select": "created_at,status", "order": "created_at.asc"},
+            )
+        except httpx.RequestError as exc:
+            logger.error("Supabase request error: %s", exc)
+            return JSONResponse(
+                status_code=502,
+                content={"error": "upstream_error", "detail": "Database connection failed"},
+            )
+
+        if response.status_code in (401, 403):
+            return JSONResponse(
+                status_code=401,
+                content={"error": "unauthorized", "detail": "Authentication failed"},
+            )
+        if response.status_code not in (200, 206):
+            logger.error(
+                "Supabase sessions GET failed: %s %s", response.status_code, response.text
+            )
+            return upstream_error
+
+        rows = _decode_rows(response)
+        if rows is None:
+            return upstream_error
+
+        collected.extend(rows)
+        # A page shorter than the requested size (including an empty page) is the last one.
+        # PostgREST signals the full set with HTTP 200; a truncated page uses 206.
+        if len(rows) < SESSIONS_PAGE_SIZE or response.status_code == 200:
+            break
+    else:
+        logger.error(
+            "Supabase sessions pagination exceeded %s pages for a single user", MAX_SESSION_PAGES
+        )
+        return upstream_error
+
+    return _summary_from_rows(collected)

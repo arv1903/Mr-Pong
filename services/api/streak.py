@@ -136,8 +136,9 @@ def summarize_sessions(
     """Aggregate raw session rows into an ActivitySummary.
 
     Each row is expected to carry at least `created_at`; `status` is optional and only used to
-    count completed sessions. Rows with an unparseable `created_at` still count toward
-    `total_sessions` but contribute no activity date.
+    count completed sessions. Rows with an unparseable `created_at`, or one dated after `today`
+    (UTC), still count toward `total_sessions` and `completed_sessions` but contribute no
+    activity date, so streaks, active days, and last-activity never reflect future timestamps.
     """
     total = 0
     completed = 0
@@ -147,7 +148,9 @@ def summarize_sessions(
         if str(row.get("status")) == completed_status:
             completed += 1
         parsed = parse_utc_date(row.get("created_at"))
-        if parsed is not None:
+        # Ignore future-dated activity (clock skew in stored rows) consistently across every
+        # derived metric, matching how _current_streak already discards days after today.
+        if parsed is not None and parsed <= today:
             activity_dates.append(parsed)
 
     current, longest, is_active = compute_streak(activity_dates, today)
