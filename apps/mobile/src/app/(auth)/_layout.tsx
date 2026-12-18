@@ -8,7 +8,7 @@ import { Redirect, Stack } from "expo-router";
 import { useAuth } from "../../auth/AuthContext";
 import { theme } from "../../theme/theme";
 
-export default function AuthLayout(): JSX.Element {
+export default function AuthLayout() {
   const { isAuthenticated } = useAuth();
 
   if (isAuthenticated) {

@@ -10,7 +10,7 @@ import { ActivityIndicator, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
 import { theme } from "../theme/theme";
 
-export default function Index(): JSX.Element {
+export default function Index() {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {

@@ -4,7 +4,7 @@
  */
 import { ScreenScaffold } from "../../components/ScreenScaffold";
 
-export default function HomeTab(): JSX.Element {
+export default function HomeTab() {
   return (
     <ScreenScaffold
       title="Sessions"

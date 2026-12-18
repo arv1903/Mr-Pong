@@ -4,7 +4,7 @@
  */
 import { ScreenScaffold } from "../../components/ScreenScaffold";
 
-export default function CalibrateTab(): JSX.Element {
+export default function CalibrateTab() {
   return (
     <ScreenScaffold
       title="Calibrate"

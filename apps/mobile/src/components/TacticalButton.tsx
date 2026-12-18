@@ -17,7 +17,7 @@ export function TacticalButton({
   label,
   onPress,
   variant = "primary",
-}: TacticalButtonProps): JSX.Element {
+}: TacticalButtonProps) {
   const isPrimary = variant === "primary";
   return (
     <Pressable

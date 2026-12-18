@@ -12,7 +12,7 @@ import { Crosshair, House, User, Video } from "lucide-react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { theme } from "../../theme/theme";
 
-export default function TabsLayout(): JSX.Element {
+export default function TabsLayout() {
   const { isAuthenticated } = useAuth();
 
   if (!isAuthenticated) {

@@ -14,7 +14,7 @@ import { Stack } from "expo-router";
 import { AuthProvider } from "../auth/AuthContext";
 import { theme } from "../theme/theme";
 
-export default function RootLayout(): JSX.Element {
+export default function RootLayout() {
   return (
     <AuthProvider>
       <Stack

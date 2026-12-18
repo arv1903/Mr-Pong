@@ -15,7 +15,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "types": ["react"]
+    "types": []
   },
   "include": [
     "apps/mobile/src/**/*.ts",

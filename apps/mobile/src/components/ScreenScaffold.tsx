@@ -19,7 +19,7 @@ export function ScreenScaffold({
   title,
   subtitle,
   children,
-}: PropsWithChildren<ScreenScaffoldProps>): JSX.Element {
+}: PropsWithChildren<ScreenScaffoldProps>) {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{title}</Text>

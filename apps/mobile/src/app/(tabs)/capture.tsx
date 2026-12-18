@@ -4,7 +4,7 @@
  */
 import { ScreenScaffold } from "../../components/ScreenScaffold";
 
-export default function CaptureTab(): JSX.Element {
+export default function CaptureTab() {
   return (
     <ScreenScaffold
       title="Capture"

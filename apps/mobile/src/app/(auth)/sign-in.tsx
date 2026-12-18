@@ -10,7 +10,7 @@ import { ScreenScaffold } from "../../components/ScreenScaffold";
 import { TacticalButton } from "../../components/TacticalButton";
 import { useAuth } from "../../auth/AuthContext";
 
-export default function SignIn(): JSX.Element {
+export default function SignIn() {
   const { signIn } = useAuth();
 
   return (

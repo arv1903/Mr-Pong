@@ -7,7 +7,7 @@ import { ScreenScaffold } from "../../components/ScreenScaffold";
 import { TacticalButton } from "../../components/TacticalButton";
 import { useAuth } from "../../auth/AuthContext";
 
-export default function ProfileTab(): JSX.Element {
+export default function ProfileTab() {
   const { signOut } = useAuth();
 
   return (

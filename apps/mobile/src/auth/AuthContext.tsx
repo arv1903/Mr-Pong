@@ -45,7 +45,7 @@ const PLACEHOLDER_SESSION: AuthSession = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-export function AuthProvider({ children }: PropsWithChildren): JSX.Element {
+export function AuthProvider({ children }: PropsWithChildren) {
   // `isLoading` starts false because there is no async session store yet.
   // A Supabase-backed implementation should flip this to `true` until the
   // persisted session has been restored.
