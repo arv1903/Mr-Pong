@@ -41,6 +41,7 @@ from services.api.guidelines import (  # noqa: E402
     list_guidelines,
     resolve_storage_base_url,
 )
+from services.api.home_router import router as home_router  # noqa: E402
 from services.api.schemas import (  # noqa: E402
     AnalyzeSessionRequestSchema,
     AnalyzeSessionResponseSchema,
@@ -77,6 +78,8 @@ app = FastAPI(
         "pose stroke classification) and deterministic biomechanical coaching service."
     ),
 )
+
+app.include_router(home_router)
 
 
 def _payload_too_large_response() -> JSONResponse:
