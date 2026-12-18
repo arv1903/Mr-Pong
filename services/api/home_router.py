@@ -103,6 +103,12 @@ async def get_home_summary(
     base_headers = {
         "apikey": anon_key,
         "Authorization": f"Bearer {user.raw_token}",
+        # `Prefer: count=exact` makes PostgREST return the true 206-vs-200 Range semantics this
+        # pager relies on: a truncated page (more rows remain) comes back as HTTP 206, and the
+        # final/complete page as HTTP 200. Without it, PostgREST answers a satisfiable Range with
+        # HTTP 200 and `Content-Range: 0-999/*`, so page 0 looks complete and users with more than
+        # `max_rows` sessions are silently truncated (QA: SCRUM-59).
+        "Prefer": "count=exact",
     }
     upstream_error = JSONResponse(
         status_code=502,

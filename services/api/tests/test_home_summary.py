@@ -257,6 +257,7 @@ class TestHomeSummaryEndpoint(unittest.TestCase):
                 "Authorization": f"Bearer {token}",
                 "Range-Unit": "items",
                 "Range": "0-999",
+                "Prefer": "count=exact",
             },
         )
         self.assertEqual(
