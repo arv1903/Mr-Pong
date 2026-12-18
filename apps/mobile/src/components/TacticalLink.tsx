@@ -3,13 +3,19 @@
  * (e.g. the placeholder "Create an account" / "Back to sign in" actions).
  *
  * `expo-router`'s `<Link>` renders a plain `<Text>` in React Native, which
- * inherits no color (black `#000000`) and provides no touch target. This
- * wraps it with `asChild` + a styled `Pressable` so the link renders on the
- * dark tactical surface with legible contrast and the >= 44pt touch target
- * required by `docs/DESIGN.md`.
+ * inherits no color (black `#000000`) and provides no touch target. Wrapping
+ * it with `asChild` is not viable either: `asChild` routes the child through
+ * Radix `Slot`, whose `mergeProps` spreads `style` as an object and silently
+ * flattens a function `style` callback to `{}`, erasing `styles.base`
+ * (minHeight 44, padding, alignment) and the pressed opacity.
+ *
+ * So instead of `<Link asChild>`, this navigates imperatively with
+ * `useRouter().push(href)` from a plain `Pressable`, keeping the full styled
+ * pressable (legible contrast on the dark surface and the >= 44pt touch
+ * target required by `docs/DESIGN.md`).
  */
 import type { ComponentProps } from "react";
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text } from "react-native";
 
 import { theme } from "../theme/theme";
@@ -20,15 +26,16 @@ export interface TacticalLinkProps {
 }
 
 export function TacticalLink({ href, label }: TacticalLinkProps) {
+  const router = useRouter();
+
   return (
-    <Link href={href} asChild>
-      <Pressable
-        accessibilityRole="link"
-        style={({ pressed }) => [styles.base, { opacity: pressed ? 0.7 : 1 }]}
-      >
-        <Text style={styles.label}>{label}</Text>
-      </Pressable>
-    </Link>
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => router.push(href)}
+      style={({ pressed }) => [styles.base, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Text style={styles.label}>{label}</Text>
+    </Pressable>
   );
 }
 
