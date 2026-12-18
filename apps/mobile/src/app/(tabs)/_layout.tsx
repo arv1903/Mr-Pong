@@ -8,12 +8,24 @@
  */
 import { Redirect, Tabs } from "expo-router";
 import { Crosshair, House, User, Video } from "lucide-react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthContext";
 import { theme } from "../../theme/theme";
 
 export default function TabsLayout() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
+
+  // Wait for the initial session restore before guarding. Without this, a
+  // deep link into `(tabs)/*` during a Supabase-backed `isLoading: true`
+  // would redirect to sign-in before the persisted session is known.
+  if (isLoading) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={theme.colors.primary} />
+      </View>
+    );
+  }
 
   if (!isAuthenticated) {
     return <Redirect href="/(auth)/sign-in" />;
@@ -63,3 +75,12 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.background,
+  },
+});

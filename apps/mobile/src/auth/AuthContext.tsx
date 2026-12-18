@@ -43,6 +43,29 @@ const PLACEHOLDER_SESSION: AuthSession = {
   accessToken: "placeholder-access-token",
 };
 
+/**
+ * Pure, render-free session-state transitions shared by `AuthProvider`.
+ *
+ * Extracted so the auth lifecycle (sign-in default/custom session, sign-out,
+ * and the `getAccessToken` token-provider contract for `services/api`) can be
+ * unit-tested without a React renderer. The provider owns the React state and
+ * delegates the actual transitions here.
+ */
+export const authModel = {
+  /** Resolve the next session for `signIn(next?)`. */
+  nextSession(next?: AuthSession): AuthSession {
+    return next ?? PLACEHOLDER_SESSION;
+  },
+  /** Whether a session value counts as authenticated. */
+  isAuthenticated(session: AuthSession | null): boolean {
+    return session !== null;
+  },
+  /** `AccessTokenProvider` value for a given session. */
+  accessToken(session: AuthSession | null): string | null {
+    return session?.accessToken ?? null;
+  },
+} as const;
+
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: PropsWithChildren) {
@@ -53,7 +76,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<AuthSession | null>(null);
 
   const signIn = useCallback((next?: AuthSession) => {
-    setSession(next ?? PLACEHOLDER_SESSION);
+    setSession(authModel.nextSession(next));
   }, []);
 
   const signOut = useCallback(() => {
@@ -61,12 +84,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const getAccessToken = useCallback(async () => {
-    return session?.accessToken ?? null;
+    return authModel.accessToken(session);
   }, [session]);
 
   const value = useMemo<AuthState>(
     () => ({
-      isAuthenticated: session !== null,
+      isAuthenticated: authModel.isAuthenticated(session),
       isLoading,
       session,
       signIn,
