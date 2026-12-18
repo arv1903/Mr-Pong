@@ -2,9 +2,9 @@
   "name": "@mr-pong/mobile",
   "version": "0.1.0",
   "private": true,
-  "main": "src/app/index.ts",
+  "main": "expo-router/entry",
   "scripts": {
-    "start": "bun src/app/index.ts",
+    "start": "expo start",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,5 +17,8 @@
     "react-native": "0.79.0",
     "react-native-reanimated": "~3.17.0",
     "react-native-vision-camera": "^4.6.4"
+  },
+  "devDependencies": {
+    "@types/react": "~19.0.0"
   }
 }
