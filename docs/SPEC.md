@@ -30,9 +30,12 @@
 
 | Route / Surface | Allowed States | User Roles | Description / Core Action |
 | :--- | :--- | :--- | :--- |
+| `apps/mobile` — `/(auth)/sign-in` | Unauthenticated | Player, Coach | Sign in to an existing account; on success the root guard redirects into `(tabs)` |
+| `apps/mobile` — `/(auth)/sign-up` | Unauthenticated | Player, Coach | Create a new player account; on success the root guard redirects into `(tabs)` |
 | `apps/mobile` — `/` (Home / Sessions) | Authenticated | Player, Coach | View recent rally sessions, aggregate bounce accuracy, and launch new capture |
 | `apps/mobile` — `/calibrate` | Authenticated | Player, Coach | Interactive 4-corner Skia table calibration overlay (side-diagonal or end-line view) |
 | `apps/mobile` — `/capture` | Authenticated | Player, Coach | 60fps VisionCamera rally recording with live framing HUD and upload trigger |
+| `apps/mobile` — `/(tabs)/profile` | Authenticated | Player, Coach | View and edit player profile settings and sign out of the current session |
 | `apps/mobile` — `/session/[id]` | Authenticated | Player, Coach | Skia 2D ITTF bounce heatmap, stroke classification breakdown, and coaching drills |
 | `services/api` — `GET /health` | Public | All | Health and ML pipeline readiness probe |
 | `services/api` — `POST /api/v1/sessions/analyze` | Authenticated | Player, Coach | Run TrackNet bounce projection, pose stroke classification, and deterministic coaching |
